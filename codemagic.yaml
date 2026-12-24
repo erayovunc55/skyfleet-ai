@@ -31,6 +31,54 @@ workflows:
         script: |
           grep PRODUCT_BUNDLE_IDENTIFIER driver-app/ios/App/App.xcodeproj/project.pbxproj
 
+      - name: iOS simulator startup test
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/diagnostics"
+
+          xcrun simctl list devices available
+
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x.get("isAvailable")))')
+
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+
+          xcodebuild \
+            -project driver-app/ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "id=$DEVICE" \
+            -derivedDataPath "$CM_BUILD_DIR/simulator-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee "$CM_BUILD_DIR/diagnostics/simulator-build.log"
+
+          APP="$CM_BUILD_DIR/simulator-build/Build/Products/Release-iphonesimulator/App.app"
+
+          test -f "$APP/public/index.html"
+          test -f "$APP/capacitor.config.json"
+
+          xcrun simctl install "$DEVICE" "$APP"
+
+          xcrun simctl launch --console-pty "$DEVICE" com.skytriptransfer.driver > "$CM_BUILD_DIR/diagnostics/startup.log" 2>&1 &
+          LAUNCH_PID=$!
+
+          sleep 20
+
+          xcrun simctl io "$DEVICE" screenshot "$CM_BUILD_DIR/diagnostics/startup.png"
+
+          xcrun simctl spawn "$DEVICE" log show --last 2m --style compact --predicate 'process == "App"' > "$CM_BUILD_DIR/diagnostics/device.log" || true
+
+          cat "$CM_BUILD_DIR/diagnostics/startup.log"
+
+          if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
+            echo "ERROR: Application exited during startup"
+            exit 1
+          fi
+
+          echo "STARTUP SMOKE TEST PASSED"
+          xcrun simctl terminate "$DEVICE" com.skytriptransfer.driver || true
+
       - name: Configure code signing
         script: |
           xcode-project use-profiles
@@ -44,6 +92,8 @@ workflows:
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
+      - diagnostics/*
+      - build/ios/**/*.dSYM
 
     publishing:
       app_store_connect:

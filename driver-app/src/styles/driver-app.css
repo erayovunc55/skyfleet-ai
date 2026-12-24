@@ -1688,3 +1688,138 @@ body, .driver-home-page { background: #17171a; }
 .driver-page-state.error { background: #3a1f22; border-color: #6b2b30; color: #f1b4b4; }
 @media (max-width: 420px) { .driver-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+
+/* SKYFLEET IOS RESPONSIVE V4 */
+
+html.skyfleet-native-ios,
+html.skyfleet-native-ios body,
+html.skyfleet-native-ios #root {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.skyfleet-native-ios *,
+.skyfleet-native-ios *::before,
+.skyfleet-native-ios *::after {
+  box-sizing: border-box;
+}
+
+.skyfleet-native-ios main,
+.skyfleet-native-ios section,
+.skyfleet-native-ios article,
+.skyfleet-native-ios header,
+.skyfleet-native-ios .driver-home-page {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.skyfleet-native-ios main {
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
+.skyfleet-native-ios button,
+.skyfleet-native-ios a,
+.skyfleet-native-ios summary {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.skyfleet-native-ios .driver-gps-card {
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+}
+
+.skyfleet-native-ios .driver-gps-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.skyfleet-native-ios .driver-gps-header > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.skyfleet-native-ios .driver-gps-status {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.skyfleet-native-ios .driver-gps-actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.skyfleet-native-ios .driver-gps-action-button {
+  width: 100%;
+  min-height: 46px;
+  font-size: 14px;
+  padding: 10px 12px;
+  margin-top: 6px;
+}
+
+.skyfleet-native-ios .driver-gps-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skyfleet-native-ios .driver-status-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+}
+
+.skyfleet-native-ios .driver-slide-control {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.skyfleet-native-ios .driver-slide-handle {
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: none;
+}
+
+.skyfleet-native-ios .driver-slide-label {
+  font-size: clamp(12px, 3.8vw, 16px);
+  pointer-events: none;
+}
+
+.skyfleet-native-ios .driver-slide-help {
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.skyfleet-native-ios input,
+.skyfleet-native-ios select,
+.skyfleet-native-ios textarea {
+  font-size: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* END SKYFLEET IOS RESPONSIVE V4 */

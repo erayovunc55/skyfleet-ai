@@ -48,7 +48,9 @@ export default function SlideToConfirm({ label, icon, disabled, onConfirm }) {
   function finish(event) {
     const drag = gesture.current;
     if (!drag || drag.id !== event.pointerId) return;
-    const complete = event.clientX - drag.start >= drag.distance * 0.9;
+    const isIOS = window.Capacitor?.getPlatform?.() === "ios";
+    const threshold = isIOS ? 0.65 : 0.9;
+    const complete = event.clientX - drag.start >= drag.distance * threshold;
     reset();
     if (complete && !locked) void confirm();
   }

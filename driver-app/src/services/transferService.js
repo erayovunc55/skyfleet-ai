@@ -17,8 +17,8 @@ const transferService = {
     const response = await apiClient.get("/driver/dashboard");
     return response.data?.data;
   },
-  async updateStatus(transferId, status, note = null) {
-    const response = await apiClient.patch(`/transfers/${transferId}/status`, { status, note });
+  async updateStatus(transferId, status, note = null, location = {}) {
+    const response = await apiClient.patch(`/transfers/${transferId}/status`, { status, note, ...location });
     return response.data;
   },
   async recordContactEvent(transferId, eventType, location = null, note = null) {

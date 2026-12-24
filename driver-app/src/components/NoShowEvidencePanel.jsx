@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import evidenceService from "../services/evidenceService";
+import { useLanguage } from "../i18n";
 
 const LOCATION_CACHE_KEY =
   "skyfleet_driver_last_location";
@@ -17,6 +18,7 @@ const fieldStyle = {
 };
 
 export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCancel }) {
+  const { language } = useLanguage();
   const transferEvents = Array.isArray(transfer?.events) ? transfer.events : [];
   const systemCallAttempts = transferEvents.filter(
     (event) => event?.event_type === "passenger_call_attempted",
@@ -160,7 +162,7 @@ export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCance
   }
 
   async function handleSave() {
-    if (!photo) return setError("No Show kanıtı için fotoğraf çekmelisiniz.");
+    if (!photo) return setError("Yolcu gelmedi kanıtı için fotoğraf çekmelisiniz.");
     if (!location) return setError("GPS konumu alınmadan kanıt kaydedilemez.");
     if (!passengerCalled) return setError("Yolcuyu aradığınızı onaylamalısınız.");
     if (Number(callAttempts) < 1) return setError("En az bir arama denemesi girilmelidir.");
@@ -189,7 +191,7 @@ export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCance
         (errors && Object.values(errors).flat().find(Boolean)) ||
           requestError?.response?.data?.message ||
           requestError?.message ||
-          "No Show kanıtı yüklenemedi.",
+          "Yolcu gelmedi kanıtı yüklenemedi.",
       );
     } finally {
       setSaving(false);
@@ -199,7 +201,7 @@ export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCance
   return (
     <section className="no-show-evidence-card">
       <div className="no-show-evidence-header">
-        <div><span>OPERASYON KANITI</span><h2>No Show Kaydı</h2></div>
+        <div><span>OPERASYON KANITI</span><h2>Yolcu Gelmedi Kaydı</h2></div>
         <button type="button" disabled={saving} onClick={onCancel} aria-label="Kapat">✕</button>
       </div>
 
@@ -210,7 +212,7 @@ export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCance
       <label className="no-show-photo-input">
         <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={saving} onChange={handlePhotoChange} />
         {previewUrl ? (
-          <div className="no-show-photo-preview"><img src={previewUrl} alt="No Show kanıtı" /><span>Fotoğrafı değiştirmek için dokunun</span></div>
+          <div className="no-show-photo-preview"><img src={previewUrl} alt="Yolcu gelmedi kanıtı" /><span>Fotoğrafı değiştirmek için dokunun</span></div>
         ) : (
           <div className="no-show-photo-empty"><strong>📷</strong><span>Fotoğraf Çek</span><small>Telefonun arka kamerası açılacaktır</small></div>
         )}
@@ -226,7 +228,7 @@ export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCance
           <div><span>Enlem</span><strong>{Number(location.latitude).toFixed(7)}</strong></div>
           <div><span>Boylam</span><strong>{Number(location.longitude).toFixed(7)}</strong></div>
           <div><span>Hassasiyet</span><strong>±{Math.round(Number(location.accuracy || 0))} metre</strong></div>
-          <div><span>Kayıt Saati</span><strong>{formatDateTime(location.recordedAt)}</strong></div>
+          <div><span>Kayıt Saati</span><strong>{formatDateTime(location.recordedAt, language)}</strong></div>
         </div>
       )}
 
@@ -244,7 +246,7 @@ export default function NoShowEvidencePanel({ transfer, onEvidenceSaved, onCance
       {error && <div className="driver-action-message error">{error}</div>}
       <div className="no-show-evidence-actions">
         <button className="no-show-cancel-button" type="button" disabled={saving} onClick={onCancel}>Vazgeç</button>
-        <button className="no-show-save-button" type="button" disabled={saving || locating || checkingContact || !photo || !location || !passengerCalled} onClick={handleSave}>{saving ? "Kanıt yükleniyor..." : checkingContact ? "İletişim kayıtları kontrol ediliyor..." : "Kanıtı Kaydet ve No Show Yap"}</button>
+        <button className="no-show-save-button" type="button" disabled={saving || locating || checkingContact || !photo || !location || !passengerCalled} onClick={handleSave}>{saving ? "Kanıt yükleniyor..." : checkingContact ? "İletişim kayıtları kontrol ediliyor..." : "Kanıtı Kaydet ve Yolcu Gelmedi İşaretle"}</button>
       </div>
     </section>
   );
@@ -288,8 +290,8 @@ function getLocationErrorMessage(error) {
   return "Konum alınamadı.";
 }
 
-function formatDateTime(value) {
+function formatDateTime(value, language) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Bilinmiyor";
-  return date.toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return date.toLocaleString(language, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }

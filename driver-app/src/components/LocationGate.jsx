@@ -156,7 +156,7 @@ export default function LocationGate({
 
           <div>
             <span>✓</span>
-            Pickup varış doğrulaması
+            Alış noktası varış doğrulaması
           </div>
 
           <div>

@@ -1,0 +1,41 @@
+workflows:
+  skyfleet-ios-driver:
+    name: Skyfleet AI Driver iOS
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      node: 22
+      xcode: latest
+      groups:
+        - skyfleet_driver_env
+
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd driver-app
+          npm ci --include=dev
+
+      - name: Build and sync iOS
+        script: |
+          cd driver-app
+          npm run ios:sync
+
+      - name: Verify Bundle ID
+        script: |
+          grep PRODUCT_BUNDLE_IDENTIFIER driver-app/ios/App/App.xcodeproj/project.pbxproj
+
+      - name: Build iOS application
+        script: |
+          cd driver-app
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/ios-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+    artifacts:
+      - ios-build/Build/Products/Release-iphoneos/*.app

@@ -3,9 +3,9 @@
 }
 
 export function getRouteAddress(transfer, type, fallback = "Belirtilmedi") {
-  const location = transfer[`${type}_location`];
+  const location = transfer?.[`${type}_location`];
 
-  return text(transfer[type])
+  return text(transfer?.[type])
     || text(location?.name)
     || text(location?.code)
     || fallback;
@@ -23,7 +23,8 @@ function coordinates(lat, lng) {
     !Number.isFinite(latitude) ||
     !Number.isFinite(longitude) ||
     Math.abs(latitude) > 90 ||
-    Math.abs(longitude) > 180
+    Math.abs(longitude) > 180 ||
+    (latitude === 0 && longitude === 0)
   ) {
     return "";
   }
@@ -32,10 +33,31 @@ function coordinates(lat, lng) {
 }
 
 export function getRouteDestination(transfer, type) {
-  const originalCoordinates = coordinates(transfer[`${type}_lat`], transfer[`${type}_lng`]);
-  if (originalCoordinates) return originalCoordinates;
+  if (!transfer || !["pickup", "dropoff"].includes(type)) {
+    return "";
+  }
+
+  // Priority 1: Original reservation address.
   const originalAddress = text(transfer[type]);
-  if (originalAddress) return originalAddress;
+
+  if (originalAddress) {
+    return originalAddress;
+  }
+
+  // Priority 2: Named location.
   const location = transfer[`${type}_location`];
-  return coordinates(location?.latitude, location?.longitude) || getRouteAddress(transfer, type, "");
+  const locationName = text(location?.name);
+
+  if (locationName) {
+    return locationName;
+  }
+
+  // Priority 3: GPS coordinates when no address exists.
+  return coordinates(
+    transfer[`${type}_lat`],
+    transfer[`${type}_lng`]
+  ) || coordinates(
+    location?.latitude,
+    location?.longitude
+  ) || "";
 }

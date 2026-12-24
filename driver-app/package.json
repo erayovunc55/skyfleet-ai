@@ -6,17 +6,23 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:android": "vite build --mode production --base /",
+    "build:android": "vite build --mode production --base / && node scripts/verify-native-api.mjs",
+    "build:ios": "vite build --mode production --base / && node scripts/verify-native-api.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "android:sync": "npm run build:android && cap sync android",
     "android:open": "cap open android",
-    "android:apk": "npm run build:android && cap sync android && cd android && gradlew.bat assembleDebug"
+    "ios:sync": "npm run build:ios && cap sync ios && node scripts/normalize-ios-package-paths.mjs",
+    "ios:open": "cap open ios",
+    "android:release": "npm run build:android && cap sync android && cd android && gradlew.bat :app:assembleRelease --no-daemon",
+    "android:apk": "npm run build:android && cap sync android && cd android && gradlew.bat assembleDebug",
+    "dev:local": "vite --config vite.local.config.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.9",
     "@capacitor-community/background-geolocation": "^1.2.26",
     "@capacitor/core": "^7.6.9",
+    "@capacitor/ios": "7.6.9",
     "@capacitor/local-notifications": "^7.0.7",
     "axios": "^1.18.1",
     "firebase": "^12.17.0",

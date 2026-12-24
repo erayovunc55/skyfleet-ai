@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Private configuration and backups
+.env
+.env.*
+*.bak
+*.bak-*
+*.before-*
+*.p12
+*.p8
+*.mobileprovision
+*.keystore
+*.jks

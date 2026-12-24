@@ -3,12 +3,11 @@ import { useLanguage } from "../i18n";
 import apiClient from "../services/apiClient";
 
 export default function DriverApplicationPage({ onBack }) {
-  const { language } = useLanguage();
-  const tr = language === "tr";
+  const { language, t } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [applicationId, setApplicationId] = useState(null);
-  const label = (turkish, english) => tr ? turkish : english;
+  const label = (turkish) => t(turkish);
 
   async function submit(event) {
     event.preventDefault();

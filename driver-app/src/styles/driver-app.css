@@ -162,7 +162,7 @@
 
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: min(320px, 100%);
   min-height: 100vh;
   background:
     radial-gradient(
@@ -284,6 +284,33 @@ button {
 .driver-login-card button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.driver-password-field {
+  display: flex;
+  gap: 8px;
+}
+
+.driver-password-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.driver-login-card .driver-password-field button,
+.driver-login-card .driver-forgot-button {
+  padding: 0 14px;
+  color: #d4b365;
+  background: rgba(210, 180, 119, 0.08);
+  border: 1px solid rgba(210, 180, 119, 0.25);
+}
+
+.driver-login-message {
+  padding: 12px;
+  border-radius: 10px;
+  color: #57d9a3;
+  background: rgba(87, 217, 163, 0.08);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .driver-partner-actions {
@@ -600,6 +627,123 @@ button {
   border-color: rgba(239, 68, 68, 0.2);
   background: rgba(239, 68, 68, 0.07);
 }
+.driver-detail-compact.has-status-dock {
+  padding-bottom: calc(220px + env(safe-area-inset-bottom, 0px));
+}
+
+.driver-detail-compact .driver-info-card,
+.driver-detail-compact .driver-gps-card,
+.driver-detail-compact .driver-route-card,
+.driver-detail-compact .driver-live-map-card,
+.driver-detail-compact .driver-tracking-share-card {
+  padding: 12px;
+  margin-top: 10px;
+}
+
+.driver-detail-compact .driver-detail-grid {
+  gap: 0;
+}
+
+.driver-detail-compact .driver-info-row {
+  padding: 6px 0;
+}
+
+.driver-detail-compact .driver-flight-details summary,
+.driver-gps-details summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-size: 13px;
+  min-height: 44px;
+}
+
+.driver-detail-compact .driver-tracking-share-actions {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.driver-detail-compact .driver-tracking-share-card h2 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.driver-status-dock {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 760px);
+  padding: 10px 18px calc(8px + env(safe-area-inset-bottom, 0px));
+  z-index: 100;
+  background: #15171d;
+  border-top: 1px solid #344155;
+}
+
+.driver-status-dock .driver-action-message {
+  max-height: 72px;
+  overflow-y: auto;
+  margin: 0 0 8px;
+  padding: 8px;
+}
+
+.driver-status-dock > p {
+  text-align: center;
+  font-size: 11px;
+  margin: 7px 0 0;
+  color: #cbd5e1;
+}
+
+.driver-slide-control {
+  position: relative;
+  height: 76px;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #1d4ed8, #087d9e);
+  padding: 4px;
+  user-select: none;
+}
+
+.driver-slide-label,
+.driver-slide-help {
+  position: absolute;
+  left: 66px;
+  right: 8px;
+  text-align: center;
+  pointer-events: none;
+  color: white;
+}
+
+.driver-slide-label {
+  top: 13px;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.driver-slide-help {
+  bottom: 12px;
+  font-size: 11px;
+}
+
+.driver-slide-handle {
+  width: 58px;
+  height: 68px;
+  border-radius: 12px;
+  border: 0;
+  color: #123f76;
+  background: white;
+  font-size: 30px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.driver-slide-handle:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.driver-slide-control[data-busy="true"] {
+  opacity: 0.6;
+}
+
 .driver-detail-page {
   min-height: 100vh;
   max-width: 760px;
@@ -645,6 +789,67 @@ button {
   border: 1px solid rgba(148, 163, 184, 0.14);
   border-radius: 18px;
   background: rgba(48, 48, 51, 0.76);
+}
+
+.driver-live-map-card {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 18px;
+  background: rgba(48, 48, 51, 0.76);
+}
+
+.driver-live-map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.driver-live-map-header h2 {
+  margin: 0;
+  color: #ffffff;
+  font-size: 16px;
+}
+
+.driver-live-map-header span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.driver-live-map-header span::before {
+  content: "●";
+  margin-right: 6px;
+}
+
+.driver-live-map-canvas {
+  height: 250px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.driver-live-map-open {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  margin-top: 12px;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 11px;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.08);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.driver-live-map-card p {
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .driver-route-point {

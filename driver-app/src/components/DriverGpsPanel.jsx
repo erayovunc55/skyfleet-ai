@@ -1,12 +1,16 @@
-﻿import useDriverLocation from "../hooks/useDriverLocation";
+import { openDriverLocationSettings } from "../services/currentLocation";
+import { Capacitor } from "@capacitor/core";
+import { useEffect } from "react";
+import useDriverLocation from "../hooks/useDriverLocation";
 import { useLanguage } from "../i18n";
 
 export default function DriverGpsPanel({
   transferId,
   enabled = false,
   sendInterval = 5000,
+  onLocationChange = null,
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const {
     location,
     permissionState,
@@ -14,11 +18,18 @@ export default function DriverGpsPanel({
     error,
     lastSentAt,
     startTracking,
+    foregroundOnly,
   } = useDriverLocation({
     transferId,
     enabled,
     sendInterval,
   });
+
+  useEffect(() => {
+    if (typeof onLocationChange === "function") {
+      onLocationChange(location || null);
+    }
+  }, [location, onLocationChange]);
 
   return (
     <section className="driver-gps-card">
@@ -56,28 +67,32 @@ export default function DriverGpsPanel({
             ? "GPS takibi tamamlandı"
             : permissionState === "prompt" || permissionState === "unknown"
             ? "Konum izni bekleniyor"
+            : permissionState === "services_off"
+            ? "Telefonun konum servisi kapalı"
             : permissionState === "denied"
             ? "Konum izni reddedildi"
-            : !navigator.geolocation || permissionState === "unsupported"
+            : (!Capacitor.isNativePlatform() && !navigator.geolocation) || permissionState === "unsupported"
             ? "GPS kullanılamıyor"
             : tracking
             ? "GPS aktif"
             : "GPS Kapalı"}
         </div>
 
-        {enabled && !tracking && (
+        {enabled && (
           <button
             type="button"
             className="driver-gps-action-button"
             onClick={startTracking}
           >
-            GPS&apos;i Başlat
+            GPS’i Yeniden Kontrol Et
           </button>
         )}
       </div>
+      {enabled && foregroundOnly && <p role="status">Bildirim izni kapalı: konum yalnızca uygulama açıkken paylaşılır. Arka plan takibi için telefon ayarlarından bildirimlere izin verin.</p>}
+      {enabled && Capacitor.isNativePlatform() && <button type="button" className="driver-gps-action-button" onClick={() => openDriverLocationSettings().catch(() => {})}>Konum ve İzin Ayarları</button>}
       <details className="driver-gps-details">
-        <summary>{t("GPS Ayrıntıları")} · {t("Son Gönderim")}: {formatTime(lastSentAt)}</summary>
-      <div className="driver-gps-summary">
+        <summary>{t("GPS Ayrıntıları")} · {t("Son Gönderim")}: {formatTime(lastSentAt, language)}</summary>
+        <div className="driver-gps-summary">
         <GpsRow
           label="Konum İzni"
           value={getPermissionLabel(
@@ -88,7 +103,7 @@ export default function DriverGpsPanel({
         <GpsRow
           label="Enlem"
           value={
-            location?.latitude
+            location?.latitude != null
               ? location.latitude
                   .toFixed(7)
               : "Bekleniyor"
@@ -98,7 +113,7 @@ export default function DriverGpsPanel({
         <GpsRow
           label="Boylam"
           value={
-            location?.longitude
+            location?.longitude != null
               ? location.longitude
                   .toFixed(7)
               : "Bekleniyor"
@@ -135,6 +150,7 @@ export default function DriverGpsPanel({
           label="Son Gönderim"
           value={formatTime(
             lastSentAt,
+            language,
           )}
         />
       </div>
@@ -169,12 +185,13 @@ function getPermissionLabel(
     prompt: "Konum izni bekleniyor",
     granted: "Konum izni verildi",
     denied: "Konum izni reddedildi",
+    services_off: "Telefonun konum servisi kapalı",
   };
 
   return labels[state] || state;
 }
 
-function formatTime(value) {
+function formatTime(value, language) {
   if (!value) {
     return "Henüz gönderilmedi";
   }
@@ -190,13 +207,12 @@ function formatTime(value) {
   }
 
   return date.toLocaleTimeString(
-    "tr-TR",
+    language,
     {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
+      hour12: false,
     },
   );
 }
-
-

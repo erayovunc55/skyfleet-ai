@@ -1,9 +1,11 @@
+import { useLanguage } from "../i18n";
 import { getRouteAddress } from "../services/transferRoute";
 
 export default function DriverTransferCard({
   transfer,
   onOpen,
 }) {
+  const { language } = useLanguage();
   return (
     <button
       className="driver-transfer-card"
@@ -15,12 +17,14 @@ export default function DriverTransferCard({
           <span>
             {formatPickupDate(
               transfer.pickup_time,
+              language,
             )}
           </span>
 
           <strong>
             {formatPickupTime(
               transfer.pickup_time,
+              language,
             )}
           </strong>
         </div>
@@ -130,7 +134,7 @@ function getPassengerCount(transfer) {
   );
 }
 
-function formatPickupDate(value) {
+function formatPickupDate(value, language) {
   if (!value) {
     return "Tarih yok";
   }
@@ -141,13 +145,13 @@ function formatPickupDate(value) {
     return "Tarih yok";
   }
 
-  return date.toLocaleDateString("tr-TR", {
+  return date.toLocaleDateString(language, {
     day: "2-digit",
     month: "short",
   });
 }
 
-function formatPickupTime(value) {
+function formatPickupTime(value, language) {
   if (!value) {
     return "--:--";
   }
@@ -158,9 +162,10 @@ function formatPickupTime(value) {
     return "--:--";
   }
 
-  return date.toLocaleTimeString("tr-TR", {
+  return date.toLocaleTimeString(language, {
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   });
 }
 
@@ -168,13 +173,13 @@ function getStatusLabel(status) {
   const labels = {
     pending: "Bekliyor",
     accepted: "Kabul Edildi",
-    on_the_way: "Yola Çıkıldı",
-    arrived: "Alış Noktasında",
+    on_the_way: "Yola Çıktım",
+    arrived: "Konumdayım",
     passenger_called: "Yolcu Arandı",
     passenger_on_board: "Yolcu Geldi",
     trip_started: "Yolculuk Başladı",
     completed: "Tamamlandı",
-    no_show: "No Show",
+    no_show: "Yolcu Gelmedi",
     cancelled: "İptal Edildi",
   };
 

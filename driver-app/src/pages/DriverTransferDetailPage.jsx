@@ -1,39 +1,49 @@
-﻿import {
+import { getCurrentDriverLocation, locationErrorMessage } from "../services/currentLocation";
+import DriverJourneySteps from "../components/DriverJourneySteps";
+import DriverArrivalWarning from "../components/DriverArrivalWarning";
+import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
 import DriverGpsPanel from "../components/DriverGpsPanel";
-import NoShowEvidencePanel from "../components/NoShowEvidencePanel";
+import DriverLiveMap from "../components/DriverLiveMap";
 import SlideToConfirm from "../components/SlideToConfirm";
+import NoShowEvidencePanel from "../components/NoShowEvidencePanel";
 import transferService from "../services/transferService";
 import { createTrackingWhatsAppMessage, createWhatsAppMessage } from "../services/passengerMessages";
 import { getRouteAddress, getRouteDestination } from "../services/transferRoute";
+import { useLanguage } from "../i18n";
 
 const STATUS_FLOW = [
-  { current: "pending", next: "accepted", label: "Transferi Kabul Et", icon: "✓" },
-  { current: "accepted", next: "on_the_way", label: "Yola Çık", icon: "🚐" },
-  { current: "on_the_way", next: "arrived", label: "Alış Noktasındayım", icon: "📍" },
-  { current: "arrived", next: "passenger_called", label: "Yolcuyu Aradım", icon: "☎" },
-  { current: "passenger_called", next: "passenger_on_board", label: "Yolcu Geldi", icon: "👤" },
-  { current: "passenger_on_board", next: "trip_started", label: "Yolculuğu Başlat", icon: "▶" },
-  { current: "trip_started", next: "completed", label: "Transferi Tamamla", icon: "🏁" },
+  { current: "pending", next: "on_the_way", label: "Yola çıktım", icon: "✓" },
+  { current: "accepted", next: "on_the_way", label: "Yola çıktım", icon: "🚐" },
+  { current: "on_the_way", next: "arrived", label: "Konumdayım", icon: "📍" },
+  { current: "arrived", next: "passenger_on_board", label: "Yolcu geldi", icon: "👤" },
+  { current: "passenger_called", next: "passenger_on_board", label: "Yolcu geldi", icon: "👤" },
+  { current: "passenger_on_board", next: "completed", label: "Transfer tamamlandı", icon: "🏁" },
+  { current: "trip_started", next: "completed", label: "Transfer tamamlandı", icon: "🏁" },
 ];
 
-const NO_SHOW_ALLOWED_STATUSES = ["arrived", "passenger_called"];
+const NO_SHOW_ALLOWED_STATUSES = ["arrived"];
 const GPS_ACTIVE_STATUSES = ["accepted", "on_the_way", "arrived", "passenger_called", "passenger_on_board", "trip_started"];
 const TRACKING_SHARE_STATUSES = ["on_the_way", "arrived", "passenger_called", "passenger_on_board", "trip_started", "completed", "no_show"];
 
 export default function DriverTransferDetailPage({ initialTransfer, onBack, onTransferUpdated }) {
+  const { language } = useLanguage();
   const [transfer, setTransfer] = useState(initialTransfer);
   const [showNoShowEvidence, setShowNoShowEvidence] = useState(false);
   const shouldEnableGps = Boolean(transfer?.id && GPS_ACTIVE_STATUSES.includes(transfer.status));
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [arrivalWarning, setArrivalWarning] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [trackingUrl, setTrackingUrl] = useState(initialTransfer?.tracking_url || "");
   const [trackingLoading, setTrackingLoading] = useState(false);
+  const [driverLocation, setDriverLocation] = useState(null);
   const canShareTracking = !transfer.is_supplier_external && TRACKING_SHARE_STATUSES.includes(transfer.status);
 
   useEffect(() => {
@@ -59,10 +69,18 @@ export default function DriverTransferDetailPage({ initialTransfer, onBack, onTr
   const nextAction = useMemo(() => STATUS_FLOW.find((item) => item.current === transfer.status) || null, [transfer.status]);
   const canCreateNoShowEvidence = NO_SHOW_ALLOWED_STATUSES.includes(transfer.status);
 
-  async function updateStatus(status, note = null) {
+  async function updateStatus(status, note = null, acknowledged = false) {
+    if (savingRef.current) return null;
+    savingRef.current = true;
     setSaving(true); setError(""); setMessage("");
     try {
-      const response = await transferService.updateStatus(transfer.id, status, note);
+      let coords = {};
+      if (status === "arrived") {
+        try { coords = await getCurrentDriverLocation(); }
+        catch (gpsError) { setError(locationErrorMessage(gpsError)); return null; }
+      }
+      const response = await transferService.updateStatus(transfer.id, status, note, { ...coords, arrival_warning_ack: acknowledged });
+      setArrivalWarning(null);
       const updatedTransfer = response?.data || transfer;
       if (updatedTransfer?.tracking_url) setTrackingUrl(updatedTransfer.tracking_url);
       setTransfer(updatedTransfer);
@@ -70,11 +88,12 @@ export default function DriverTransferDetailPage({ initialTransfer, onBack, onTr
       setMessage(response?.message || "Transfer durumu güncellendi.");
       return updatedTransfer;
     } catch (requestError) {
+      if (requestError?.response?.data?.code === "arrival_warning") { setArrivalWarning(requestError.response.data.arrival_check); return null; }
       const validationErrors = requestError?.response?.data?.errors;
       const validationMessage = validationErrors ? Object.values(validationErrors).flat().find(Boolean) : null;
       setError(validationMessage || requestError?.response?.data?.message || requestError?.message || "İşlem tamamlanamadı.");
       return null;
-    } finally { setSaving(false); }
+    } finally { savingRef.current = false; setSaving(false); }
   }
 
   async function callPassenger() {
@@ -165,8 +184,8 @@ export default function DriverTransferDetailPage({ initialTransfer, onBack, onTr
         <div className="driver-route-line" />
         <RoutePoint tone="dropoff" label="Bırakış" value={getDropoffLabel(transfer)} secondary={transfer.dropoff_point?.name} />
         <div className="driver-route-actions">
-          <button type="button" onClick={() => openNavigation("pickup")}>📍 Pickup’a Git</button>
-          <button type="button" onClick={() => openNavigation("dropoff")}>🏁 Dropoff’a Git</button>
+          <button type="button" onClick={() => openNavigation("pickup")}>📍 Alış Noktasına Git</button>
+          <button type="button" onClick={() => openNavigation("dropoff")}>🏁 Bırakış Noktasına Git</button>
         </div>
       </section>
 
@@ -179,15 +198,18 @@ export default function DriverTransferDetailPage({ initialTransfer, onBack, onTr
           <div className="driver-contact-actions"><button type="button" onClick={callPassenger}>☎ Yolcuyu Ara</button><button type="button" onClick={openWhatsApp}>💬 WhatsApp</button></div>
         </InfoCard>
         <details className="driver-info-card driver-flight-details">
-          <summary>Uçuş · {transfer.flight_number || "Belirtilmedi"} · {formatDateTime(transfer.pickup_time)}</summary>
+          <summary>Uçuş · {transfer.flight_number || "Belirtilmedi"} · {formatDateTime(transfer.pickup_time, language)}</summary>
           <InfoRow label="Uçuş" value={transfer.flight_number || "Belirtilmedi"} />
           <InfoRow label="Havayolu" value={transfer.airline || "Belirtilmedi"} />
           <InfoRow label="Terminal" value={transfer.terminal || "Belirtilmedi"} />
-          <InfoRow label="Alış Zamanı" value={formatDateTime(transfer.pickup_time)} />
+          <InfoRow label="Alış Zamanı" value={formatDateTime(transfer.pickup_time, language)} />
         </details>
       </section>
 
-      <DriverGpsPanel transferId={transfer.id} enabled={shouldEnableGps} />
+      <DriverJourneySteps status={transfer.status} language={language} />
+      <DriverGpsPanel transferId={transfer.id} enabled={shouldEnableGps} onLocationChange={setDriverLocation} />
+
+      <DriverLiveMap location={driverLocation} enabled={shouldEnableGps} />
 
       {canShareTracking && (
         <section className="driver-tracking-share-card">
@@ -204,15 +226,16 @@ export default function DriverTransferDetailPage({ initialTransfer, onBack, onTr
 
       {nextAction && !showNoShowEvidence && (
         <section className="driver-status-dock">
+          {arrivalWarning && <DriverArrivalWarning check={arrivalWarning} language={language} busy={saving} onCancel={() => setArrivalWarning(null)} onConfirm={() => updateStatus("arrived", null, true)} />}
           {error && <div className="driver-action-message error" role="alert">{error}</div>}
           {message && <div className="driver-action-message success" role="status">{message}</div>}
-          <SlideToConfirm key={`${transfer.id}-${transfer.status}`} label={nextAction.label} icon={nextAction.icon} disabled={saving} onConfirm={handlePrimaryAction} />
+          <SlideToConfirm key={`${transfer.id}-${transfer.status}`} label={nextAction.label} icon={nextAction.icon} disabled={saving || Boolean(arrivalWarning)} onConfirm={handlePrimaryAction} />
           <p>Yalnızca araç güvenli şekilde dururken kullanın.</p>
         </section>
       )}
 
       {canCreateNoShowEvidence && (
-        <section className="driver-no-show-card"><button type="button" disabled={saving} onClick={openNoShowEvidence}>⚠ No Show Kaydet</button></section>
+        <section className="driver-no-show-card"><button type="button" disabled={saving} onClick={openNoShowEvidence}>⚠ Konumdayım ama yolcu gelmedi</button></section>
       )}
 
       {showNoShowEvidence && (
@@ -230,6 +253,9 @@ function normalizePhone(value) { if (!value) return ""; let phone = String(value
 function getPassengerCount(transfer) { return Number(transfer.adult || 0) + Number(transfer.child || 0) + Number(transfer.baby || 0); }
 function getPickupLabel(transfer) { return getRouteAddress(transfer, "pickup"); }
 function getDropoffLabel(transfer) { return getRouteAddress(transfer, "dropoff"); }
-function formatDateTime(value) { if (!value) return "Belirtilmedi"; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }); }
-function statusLabel(status) { const labels = { pending:"Bekliyor", accepted:"Kabul Edildi", on_the_way:"Yola Çıktı", arrived:"Alış Noktasında", passenger_called:"Yolcu Arandı", passenger_on_board:"Yolcu Araçta", trip_started:"Transfer Başladı", completed:"Tamamlandı", no_show:"No Show", cancelled:"İptal Edildi" }; return labels[status] || status; }
-function getContactLocation() { return new Promise((resolve) => { if (!navigator.geolocation) { resolve({}); return; } navigator.geolocation.getCurrentPosition((position) => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }), () => resolve({}), { enableHighAccuracy: true, timeout: 5000, maximumAge: 15000 }); }); }
+function formatDateTime(value, language) { if (!value) return "Belirtilmedi"; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString(language, { dateStyle: "short", timeStyle: "short", hour12: false }); }
+function statusLabel(status) { const labels = { pending:"Bekliyor", accepted:"Kabul Edildi", on_the_way:"Yola Çıktım", arrived:"Konumdayım", passenger_called:"Yolcu Arandı", passenger_on_board:"Yolcu Geldi", trip_started:"Yolculuk Başladı", completed:"Tamamlandı", no_show:"Yolcu Gelmedi", cancelled:"İptal Edildi" }; return labels[status] || status; }
+async function getContactLocation() {
+  try { return await getCurrentDriverLocation({ timeout: 10000 }); }
+  catch { return {}; }
+}

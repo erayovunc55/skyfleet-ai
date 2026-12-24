@@ -1,449 +1,138 @@
-﻿import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import driverLocationService from '../services/driverLocationService';
+import { BackgroundGeolocation, browserFix, nativeFix, isFreshFix,
+  getCurrentDriverLocation, locationErrorMessage } from '../services/currentLocation';
 
-import { registerPlugin, Capacitor } from "@capacitor/core";
-import { LocalNotifications } from "@capacitor/local-notifications";
-import driverLocationService from "../services/driverLocationService";
+const initial = { location: null, permissionState: 'unknown', tracking: false,
+  sending: false, error: '', lastSentAt: null, foregroundOnly: false };
 
-const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
-const DEFAULT_SEND_INTERVAL = 5000;
-const HEARTBEAT_INTERVAL = 10000;
+export default function useDriverLocation({ transferId, enabled = false, sendInterval = 5000 }) {
+  const [state, setState] = useState(initial);
+  const actions = useRef({});
+  useEffect(() => {
+    let wanted = enabled;
+    let alive = true, epoch = 0, watcher = null, starting = false, sending = false;
+    let latest = null, lastSend = 0, abortFresh = null, foregroundOnly = false;
+    const update = values => { if (alive) setState(previous => ({ ...previous, ...values })); };
+    setState(initial);
 
-export default function useDriverLocation({
-  transferId,
-  enabled = false,
-  sendInterval = DEFAULT_SEND_INTERVAL,
-}) {
-  const [location, setLocation] = useState(null);
-  const [permissionState, setPermissionState] = useState("unknown");
-  const [tracking, setTracking] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
-  const [lastSentAt, setLastSentAt] = useState(null);
-
-  const watchIdRef = useRef(null);
-  const heartbeatIdRef = useRef(null);
-  const latestLocationRef = useRef(null);
-  const lastSendTimeRef = useRef(0);
-  const sendingRef = useRef(false);
-  const mountedRef = useRef(true);
-  const trackingAttemptRef = useRef(0);
-
-  const sendLocation = useCallback(
-    async (currentLocation, force = false) => {
-      if (!transferId || !currentLocation) return;
-
-      const latitude = Number(currentLocation.latitude);
-      const longitude = Number(currentLocation.longitude);
-
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
-
-      const now = Date.now();
-      const elapsed = now - lastSendTimeRef.current;
-
-      if (!force && elapsed < sendInterval) return;
-      if (sendingRef.current) return;
-
-      sendingRef.current = true;
-      if (mountedRef.current) {
-        setSending(true);
-        setError("");
-      }
-
-      // When the vehicle is stationary, watchPosition may not emit a new event.
-      // Always stamp the server heartbeat with the current time so "last seen"
-      // remains live even if latitude/longitude have not changed.
-      const payload = {
-        ...currentLocation,
-        latitude,
-        longitude,
-        recordedAt: new Date().toISOString(),
-      };
-
+    function removeWatcher() {
+      const old = watcher; watcher = null;
+      if (!old) return;
+      if (old.native) void BackgroundGeolocation.removeWatcher({ id: old.id }).catch(() => {});
+      else navigator.geolocation?.clearWatch(old.id);
+    }
+    function stop(preserveWanted = false) {
+      if (!preserveWanted) wanted = false;
+      epoch++; starting = false; latest = null;
+      abortFresh?.abort(); abortFresh = null; removeWatcher();
+      update({ tracking: false, location: null });
+    }
+    async function send(fix, force = false, ticket = epoch) {
+      if (!alive || !enabled || !wanted || !transferId || ticket !== epoch || !isFreshFix(fix) || sending) return;
+      if (!force && Date.now() - lastSend < sendInterval) return;
+      sending = true; update({ sending: true });
       try {
-        await driverLocationService.sendLocation(transferId, payload);
-        lastSendTimeRef.current = now;
-
-        if (mountedRef.current) {
-          setLastSentAt(payload.recordedAt);
+        // Keep the measurement timestamp; a heartbeat is not a new GPS fix.
+        await driverLocationService.sendLocation(transferId, fix);
+        if (alive && ticket === epoch) {
+          lastSend = Date.now(); update({ lastSentAt: new Date().toISOString() });
         }
-      } catch (requestError) {
-        if (mountedRef.current) {
-          setError(
-            requestError?.response?.data?.message ||
-              requestError?.message ||
-              "Konum sunucuya gönderilemedi.",
-          );
-        }
-      } finally {
-        sendingRef.current = false;
-        if (mountedRef.current) setSending(false);
+      } catch (error) {
+        if (ticket === epoch) update({ error: error?.response?.data?.message || 'Konum sunucuya gönderilemedi. İnternet bağlantısını kontrol edin.' });
+      } finally { sending = false; update({ sending: false }); }
+    }
+    function accept(fix, ticket) {
+      if (!alive || ticket !== epoch || !isFreshFix(fix)) return;
+      latest = fix;
+      update({ location: fix, permissionState: 'granted', tracking: true, error: '' });
+      void send(fix, false, ticket);
+    }
+    function failed(error, ticket) {
+      if (!alive || ticket !== epoch) return;
+      if (error?.code === 1 || error?.code === 'NOT_AUTHORIZED') {
+        stop(true); update({ permissionState: /location services disabled/i.test(error?.message || '') ? 'services_off' : 'denied', error: locationErrorMessage(error) });
+      } else {
+        // A timeout is not permission denial. Keep the watch for recovery.
+        update({ error: locationErrorMessage(error), tracking: Boolean(latest && isFreshFix(latest)) });
       }
-    },
-    [sendInterval, transferId],
-  );
-
-  const saveLocation = useCallback(
-    async (position, force = false) => {
-      const nextLocation = {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        accuracy: position.coords.accuracy,
-        speed: position.coords.speed,
-        heading: position.coords.heading,
-        recordedAt: new Date(position.timestamp || Date.now()).toISOString(),
-      };
-
-      latestLocationRef.current = nextLocation;
-
+    }
+    async function refresh(requestPermissions = false) {
+      if (!alive || !enabled || !wanted || !transferId || abortFresh) return;
+      const ticket = epoch, controller = new AbortController(); abortFresh = controller;
       try {
-        sessionStorage.setItem(
-          "skyfleet_driver_last_location",
-          JSON.stringify(nextLocation),
-        );
-      } catch {
-        // Location sharing continues even when browser storage is unavailable.
-      }
-
-      if (mountedRef.current) {
-        setLocation(nextLocation);
-        setPermissionState("granted");
-      }
-
-      await sendLocation(nextLocation, force);
-    },
-    [sendLocation],
-  );
-
-  const requestFreshLocation = useCallback(
-    (force = true) => {
-      if (!navigator.geolocation || !transferId) return;
-
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          saveLocation(position, force);
-        },
-        (positionError) => {
-          if (!mountedRef.current) return;
-
-          if (positionError.code === positionError.PERMISSION_DENIED) {
-            setPermissionState("denied");
-          }
-
-          // Keep the previous valid coordinate alive if the browser cannot
-          // produce a fresh fix during a temporary GPS timeout.
-          if (latestLocationRef.current) {
-            sendLocation(latestLocationRef.current, true);
-            return;
-          }
-
-          setError(getLocationErrorMessage(positionError));
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 3000,
-        },
-      );
-    },
-    [saveLocation, sendLocation, transferId],
-  );
-
-  const stopHeartbeat = useCallback(() => {
-    if (heartbeatIdRef.current !== null) {
-      window.clearInterval(heartbeatIdRef.current);
-      heartbeatIdRef.current = null;
+        const fix = await getCurrentDriverLocation({ requestPermissions, signal: controller.signal });
+        accept(fix, ticket);
+      } catch (error) { if (error.name !== 'AbortError') failed(error, ticket); }
+      finally { if (abortFresh === controller) abortFresh = null; }
     }
-  }, []);
-
-  const startHeartbeat = useCallback(() => {
-    stopHeartbeat();
-
-    heartbeatIdRef.current = window.setInterval(() => {
-      if (!enabled || !transferId || !latestLocationRef.current) return;
-      sendLocation(latestLocationRef.current, true);
-    }, HEARTBEAT_INTERVAL);
-  }, [enabled, sendLocation, stopHeartbeat, transferId]);
-
-  const stopTracking = useCallback(() => {
-    trackingAttemptRef.current += 1;
-
-    const watchId = watchIdRef.current;
-    watchIdRef.current = null;
-
-    if (typeof watchId === "string") {
-      BackgroundGeolocation.removeWatcher({ id: watchId }).catch(
-        (trackingError) => {
-          if (mountedRef.current) {
-            setError(
-              trackingError?.message ||
-                "Arka plan konum takibi durdurulamadı.",
-            );
+    async function start(requestPermissions = true) {
+      if (!alive || !enabled || !wanted || !transferId || starting) return;
+      if (watcher) { void refresh(requestPermissions); return; }
+      starting = true; const ticket = ++epoch;
+      update({ error: '', tracking: false });
+      try {
+        if (Capacitor.isNativePlatform()) {
+          foregroundOnly = false;
+          if (Capacitor.getPlatform() === 'android') {
+            try {
+              let permission = await LocalNotifications.checkPermissions();
+              if (permission.display !== 'granted' && requestPermissions) permission = await LocalNotifications.requestPermissions();
+              foregroundOnly = permission.display !== 'granted';
+            } catch { foregroundOnly = true; }
           }
-        },
-      );
-    } else if (watchId !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchId);
-    }
-
-    stopHeartbeat();
-    setTracking(false);
-  }, [stopHeartbeat]);
-
-  const startTracking = useCallback(() => {
-    if (!Capacitor.isNativePlatform() && !navigator.geolocation) {
-      setPermissionState("unsupported");
-      setError("Bu cihaz konum hizmetlerini desteklemiyor.");
-      return;
-    }
-
-    if (!transferId) {
-      setError("Aktif transfer bulunamadı.");
-      return;
-    }
-
-    if (watchIdRef.current !== null) return;
-
-    setError("");
-    setTracking(true);
-
-    if (Capacitor.isNativePlatform()) {
-      const attempt = ++trackingAttemptRef.current;
-
-      async function startNativeTracking() {
-        try {
-          if (Capacitor.getPlatform() === "android") {
-            const permission =
-              await LocalNotifications.checkPermissions();
-
-            if (permission.display !== "granted") {
-              const requested =
-                await LocalNotifications.requestPermissions();
-
-              if (requested.display !== "granted") {
-                throw new Error(
-                  "Arka planda konum için bildirim izni gereklidir.",
-                );
-              }
-            }
-          }
-
-          const watcherId =
-            await BackgroundGeolocation.addWatcher(
-              {
-                backgroundTitle: "Skyfleet Driver",
-                backgroundMessage:
-                  "Aktif transferiniz için konumunuz paylaşılıyor.",
-                requestPermissions: true,
-                stale: false,
-                distanceFilter: 5,
-              },
-              (position, trackingError) => {
-                if (trackingError) {
-                  if (
-                    !mountedRef.current ||
-                    attempt !== trackingAttemptRef.current
-                  ) {
-                    return;
-                  }
-
-                  if (trackingError.code === "NOT_AUTHORIZED") {
-                    setPermissionState("denied");
-                  }
-
-                  setError(
-                    trackingError.message ||
-                      "Arka plan konum izni alınamadı.",
-                  );
-                  return;
-                }
-
-                if (
-                  !position ||
-                  !mountedRef.current ||
-                  attempt !== trackingAttemptRef.current
-                ) return;
-
-                saveLocation(
-                  {
-                    coords: {
-                      latitude: position.latitude,
-                      longitude: position.longitude,
-                      accuracy: position.accuracy,
-                      speed: position.speed,
-                      heading: position.bearing,
-                    },
-                    timestamp: position.time || Date.now(),
-                  },
-                  false,
-                );
-              },
-            );
-
-          if (
-            !mountedRef.current ||
-            attempt !== trackingAttemptRef.current
-          ) {
-            await BackgroundGeolocation.removeWatcher({
-              id: watcherId,
-            });
-            return;
-          }
-
-          watchIdRef.current = watcherId;
-          startHeartbeat();
-        } catch (trackingError) {
-          if (!mountedRef.current || attempt !== trackingAttemptRef.current) {
-            return;
-          }
-
-          setTracking(false);
-          setError(
-            trackingError?.message ||
-              "Arka plan konum takibi başlatılamadı.",
-          );
+          if (!alive || ticket !== epoch) return;
+          update({ foregroundOnly });
+          const options = { requestPermissions, stale: false, distanceFilter: 0 };
+          if (!foregroundOnly) Object.assign(options, { backgroundTitle: 'Skyfleet Driver', backgroundMessage: 'Aktif transferiniz için konumunuz paylaşılıyor.' });
+          const id = await BackgroundGeolocation.addWatcher(options, (position, error) => {
+            if (error) { failed(error, ticket); return; }
+            if (position) { try { accept(nativeFix(position), ticket); } catch (invalid) { failed(invalid, ticket); } }
+          });
+          if (!alive || ticket !== epoch) { await BackgroundGeolocation.removeWatcher({ id }); return; }
+          watcher = { native: true, id };
+        } else {
+          if (!navigator.geolocation) throw new Error('GPS_UNAVAILABLE');
+          const id = navigator.geolocation.watchPosition(position => {
+            try { accept(browserFix(position), ticket); } catch (error) { failed(error, ticket); }
+          }, error => failed(error, ticket), { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+          if (alive && ticket === epoch) watcher = { native: false, id };
+          else navigator.geolocation.clearWatch(id);
         }
+      } catch (error) { failed(error, ticket); }
+      finally { if (ticket === epoch) starting = false; }
+    }
+    function resume() {
+      if (!wanted || document.visibilityState === 'hidden') return;
+      // Return from Settings can restore permission without reloading the app.
+      if (!watcher && !starting) void start(false);
+      else void refresh(false);
+    }
+    actions.current = { start: () => { stop(true); wanted = true; return start(true); }, stop, sendNow: () => refresh(true) };
+    if (enabled && transferId) void start(true);
+    const heartbeat = setInterval(() => {
+      if (!enabled || !wanted || !transferId) return;
+      if (latest && !isFreshFix(latest)) update({ tracking: false });
+      if (document.visibilityState !== 'hidden') {
+        if (watcher) void refresh(false);
+        else if (!starting) void start(false);
       }
-
-      startNativeTracking();
-      return;
-    }
-
-    // Do not wait for movement before publishing the first live coordinate.
-    requestFreshLocation(true);
-
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (position) => {
-        saveLocation(position, false);
-      },
-      (positionError) => {
-        if (!mountedRef.current) return;
-
-        if (positionError.code === positionError.PERMISSION_DENIED) {
-          setPermissionState("denied");
-          setTracking(false);
-          stopHeartbeat();
-          return;
-        }
-
-        // A watch timeout must not kill an otherwise working live session.
-        // Heartbeats continue using the latest valid fix.
-        if (!latestLocationRef.current) {
-          setError(getLocationErrorMessage(positionError));
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 3000,
-      },
-    );
-
-    startHeartbeat();
-  }, [
-    requestFreshLocation,
-    saveLocation,
-    startHeartbeat,
-    stopHeartbeat,
-    transferId,
-  ]);
-
-  const sendNow = useCallback(async () => {
-    if (!latestLocationRef.current) {
-      requestFreshLocation(true);
-      return;
-    }
-
-    await sendLocation(latestLocationRef.current, true);
-  }, [requestFreshLocation, sendLocation]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-
-    try {
-      const stored = JSON.parse(
-        sessionStorage.getItem("skyfleet_driver_last_location") || "null",
-      );
-
-      if (
-        stored &&
-        Number.isFinite(Number(stored.latitude)) &&
-        Number.isFinite(Number(stored.longitude))
-      ) {
-        latestLocationRef.current = stored;
-        setLocation(stored);
-      }
-    } catch {
-      // Ignore invalid cached location.
-    }
-
+    }, 10000);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('focus', resume);
+    window.addEventListener('online', resume);
     return () => {
-      mountedRef.current = false;
-
-      stopTracking();
+      alive = false; stop(); clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('online', resume);
+      actions.current = {};
     };
-  }, [stopTracking]);
-
-  useEffect(() => {
-    if (enabled && transferId) {
-      startTracking();
-    } else {
-      stopTracking();
-    }
-
-    return stopTracking;
-  }, [enabled, startTracking, stopTracking, transferId]);
-
-  useEffect(() => {
-    if (!enabled || !transferId) return undefined;
-
-    const refreshWhenActive = () => {
-      if (document.visibilityState === "visible") {
-        requestFreshLocation(true);
-      }
-    };
-
-    const refreshWhenOnline = () => {
-      requestFreshLocation(true);
-    };
-
-    document.addEventListener("visibilitychange", refreshWhenActive);
-    window.addEventListener("focus", refreshWhenActive);
-    window.addEventListener("online", refreshWhenOnline);
-
-    return () => {
-      document.removeEventListener("visibilitychange", refreshWhenActive);
-      window.removeEventListener("focus", refreshWhenActive);
-      window.removeEventListener("online", refreshWhenOnline);
-    };
-  }, [enabled, requestFreshLocation, transferId]);
-
-  return {
-    location,
-    permissionState,
-    tracking,
-    sending,
-    error,
-    lastSentAt,
-    startTracking,
-    stopTracking,
-    sendNow,
-  };
-}
-
-function getLocationErrorMessage(error) {
-  switch (error.code) {
-    case error.PERMISSION_DENIED:
-      return "Konum izni reddedildi.";
-    case error.POSITION_UNAVAILABLE:
-      return "Cihaz konumu belirlenemedi.";
-    case error.TIMEOUT:
-      return "Konum alınırken zaman aşımı oluştu.";
-    default:
-      return "Konum alınırken bilinmeyen bir hata oluştu.";
-  }
+  }, [transferId, enabled, sendInterval]);
+  const startTracking = useCallback(() => actions.current.start?.(), []);
+  const stopTracking = useCallback(() => actions.current.stop?.(), []);
+  const sendNow = useCallback(() => actions.current.sendNow?.(), []);
+  return { ...state, startTracking, stopTracking, sendNow };
 }

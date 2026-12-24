@@ -1,0 +1,8 @@
+AddType application/manifest+json .webmanifest
+
+RewriteEngine On
+RewriteBase /driver/
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /driver/index.html [L]

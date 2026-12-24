@@ -57,7 +57,7 @@ export default function DriverLoginPage({
           height={88}
         />
 
-        <p>SKYFLEET <span className="driver-brand-subtitle">DRIVER</span></p>
+        <p>SKYFLEET <span className="driver-brand-subtitle">SÜRÜCÜ</span></p>
         <h1>{forgotMode ? "Şifremi Unuttum" : "Sürücü Girişi"}</h1>
 
         <span>
@@ -128,7 +128,7 @@ export default function DriverLoginPage({
             Tedarikçi girişi / Açık işler
           </a>
           <a href="https://skytriptransfer.com/privacy-policy/" target="_blank" rel="noreferrer">
-            Gizlilik Politikası / Privacy Policy
+            Gizlilik Politikası
           </a>
         </div>
       </section>

@@ -413,7 +413,9 @@ export function LanguageSwitcher() {
       dir="ltr"
       style={{
         position: "fixed",
-        top: 12,
+        top: window.Capacitor?.getPlatform?.() === "ios"
+          ? "calc(env(safe-area-inset-top, 0px) + 8px)"
+          : 12,
         right: 12,
         zIndex: 9999,
         display: "flex",

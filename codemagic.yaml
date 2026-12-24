@@ -65,7 +65,7 @@ workflows:
 
           sleep 20
 
-          xcrun simctl io "$DEVICE" screenshot "$CM_BUILD_DIR/diagnostics/startup.png"
+          xcrun simctl io "$DEVICE" screenshot --display=1 "$CM_BUILD_DIR/diagnostics/startup.png" || true
 
           xcrun simctl spawn "$DEVICE" log show --last 2m --style compact --predicate 'process == "App"' > "$CM_BUILD_DIR/diagnostics/device.log" || true
 

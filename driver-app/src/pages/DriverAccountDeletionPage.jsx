@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import apiClient from "../services/apiClient";
+import { submitAccountDeletion } from "../services/accountDeletionService";
 import { useLanguage } from "../i18n";
 
 export default function DriverAccountDeletionPage({ applicant = false, applicationId, onBack }) {
@@ -15,23 +16,14 @@ export default function DriverAccountDeletionPage({ applicant = false, applicati
     if (inFlight.current || !confirmed) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const payload = { password: data.get("password"), confirm: true };
-    if (applicant) {
-      payload.application_id = data.get("application_id");
-      payload.email = data.get("email");
-    }
     inFlight.current = true;
     setSubmitting(true);
     setError("");
     try {
-      const { data: result } = await apiClient.post(
-        applicant ? "/public/driver-application-account-deletion" : "/driver/account-deletion",
-        payload,
-      );
-      if (result?.status !== "pending" || typeof result.reference !== "string" || !result.reference) {
-        throw new Error("Invalid deletion response");
-      }
-      setReference(result.reference);
+      setReference(await submitAccountDeletion(apiClient, {
+        applicant, applicationId: data.get("application_id"), email: data.get("email"),
+        password: data.get("password"), confirmed,
+      }));
     } catch (err) {
       setError(err.response?.data?.code === "invalid_credentials"
         ? "Bilgiler veya şifre doğrulanamadı."

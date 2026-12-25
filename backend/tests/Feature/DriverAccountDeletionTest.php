@@ -38,6 +38,16 @@ class DriverAccountDeletionTest extends TestCase
             'action' => 'complete', 'reference' => $reference,
             '--personal-data-erased' => true, '--confirmation-sent' => true,
         ])->assertFailed();
+        // Synthetic isolated database only. Closure must record actual deletion,
+        // clear identifying links and reject an already-closed case.
+        DB::table('users')->where('id', $driver->id)->delete();
+        $this->artisan('skyfleet:driver-account-deletion', [
+            'action' => 'complete', 'reference' => $reference,
+            '--personal-data-erased' => true, '--confirmation-sent' => true,
+        ])->assertSuccessful();
+        $this->assertDatabaseHas('driver_account_deletion_requests', [
+            'reference' => $reference, 'user_id' => null, 'supplier_id' => null, 'status' => 'completed',
+        ]);
     }
 
     public function test_other_roles_cannot_use_driver_endpoint(): void

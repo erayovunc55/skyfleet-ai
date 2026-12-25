@@ -1,102 +1,210 @@
 workflows:
-  skyfleet-ios-driver:
-    name: Skyfleet AI Driver iOS
+  skyfleet-ios-screenshots:
+    name: Skyfleet Driver - App Store screenshots
     max_build_duration: 60
     instance_type: mac_mini_m2
-
-    integrations:
-      app_store_connect: Skyfleet Codemagic iOS
-
     environment:
       node: 22
       xcode: latest
-      groups:
-        - skyfleet_driver_env
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.skytriptransfer.driver
 
     scripts:
-      - name: Install dependencies
+      - name: Install app dependencies
         script: |
+          set -euo pipefail
           cd driver-app
           npm ci --include=dev
 
-      - name: Build and sync iOS
-        script: |
-          cd driver-app
-          npm run ios:sync
-
-      - name: Verify Bundle ID
-        script: |
-          grep PRODUCT_BUNDLE_IDENTIFIER driver-app/ios/App/App.xcodeproj/project.pbxproj
-
-      - name: iOS simulator startup test
+      - name: Prepare isolated screenshot-only fixture
         script: |
           set -euo pipefail
-          mkdir -p "$CM_BUILD_DIR/diagnostics"
+          cd driver-app
+          # Only this simulator build uses synthetic records. This file is changed
+          # in the CI checkout, not in the production app or its release branch.
+          cat > src/main.jsx <<'EOF'
+          import { StrictMode } from 'react';
+          import { createRoot } from 'react-dom/client';
+          import './index.css';
+          import App from './App.jsx';
+          import DriverTransferDetailPage from './pages/DriverTransferDetailPage.jsx';
+          import { LanguageProvider, LanguageSwitcher } from './i18n.jsx';
+          import apiClient from './services/apiClient.js';
 
-          xcrun simctl list devices available
+          const mode = import.meta.env.VITE_CAPTURE_SCREEN;
+          if (!['login', 'dashboard', 'detail'].includes(mode)) {
+            throw new Error('Screenshot mode required');
+          }
+          const user = { id: 900001, name: 'Demo Driver', role: 'driver' };
+          const item = {
+            id: 900001, booking_reference: 'SF-DEMO-0001',
+            pickup: 'Istanbul Airport (IST), Istanbul, Türkiye',
+            pickup_location: { name: 'Istanbul Airport', code: 'IST' },
+            dropoff: 'Old City Hotel, Fatih, Istanbul, Türkiye',
+            dropoff_location: { name: 'Old City Hotel' },
+            pickup_time: '2027-01-15T09:00:00+03:00', status: 'pending',
+            passenger_name: 'Demo Passenger', passenger_phone: '+12025550147',
+            adult: 2, child: 0, baby: 0, luggage_count: 2,
+            flight_number: 'TK 1040', airline: 'Turkish Airlines',
+            events: [], is_supplier_external: false
+          };
+          const other = {
+            ...item, id: 900002, booking_reference: 'SF-DEMO-0002',
+            pickup_time: '2027-01-15T12:30:00+03:00',
+            pickup: 'City Hotel, Istanbul, Türkiye',
+            pickup_location: { name: 'City Hotel' },
+            dropoff: 'Istanbul Airport (IST), Istanbul, Türkiye',
+            dropoff_location: { name: 'Istanbul Airport', code: 'IST' },
+            passenger_name: 'Demo Traveller', flight_number: 'TK 1980',
+            adult: 3, luggage_count: 3, status: 'accepted'
+          };
 
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x.get("isAvailable")))')
+          localStorage.setItem('skyfleet_language', 'en');
+          localStorage.removeItem('skyfleet_token');
+          localStorage.removeItem('skyfleet_user');
+          if (mode !== 'login') {
+            localStorage.setItem('skyfleet_user', JSON.stringify(user));
+            localStorage.setItem('skyfleet_token', 'SIMULATOR_FIXTURE_ONLY');
+          }
 
-          xcrun simctl boot "$DEVICE" || true
-          xcrun simctl bootstatus "$DEVICE" -b
+          // Block every live API request: use only in-memory fictional records.
+          apiClient.defaults.adapter = async (config) => {
+            const url = String(config.url || '').split('?')[0];
+            let data;
+            if (url === '/driver/transfers') data = [item, other];
+            else if (url === '/driver/dashboard') data = { assigned: 2, ongoing: 0, waiting: 2, completedToday: 0, completedThisMonth: 0 };
+            else if (url === '/driver/meeting-preference') data = { opted_in: false };
+            else throw new Error('Live API disabled in screenshot fixture');
+            return { data: { data }, status: 200, statusText: 'OK', headers: {}, config };
+          };
 
-          xcodebuild \
-            -project driver-app/ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -sdk iphonesimulator \
-            -destination "id=$DEVICE" \
+          const detail = <LanguageProvider><LanguageSwitcher/><DriverTransferDetailPage user={user} initialTransfer={item} onBack={() => {}} onTransferUpdated={() => {}}/></LanguageProvider>;
+          createRoot(document.getElementById('root')).render(
+            <StrictMode>{mode === 'detail' ? detail : <App/>}</StrictMode>
+          );
+          EOF
+
+          # Never contact notification services during screenshot capture.
+          cat > src/services/firebaseMessagingService.js <<'EOF'
+          export async function listenForForegroundMessages() { return () => {}; }
+          export async function registerForPushNotifications() { throw new Error('Notifications disabled in simulator fixture'); }
+          EOF
+
+      - name: Build genuine app UI variants in the iOS simulator
+        script: |
+          set -euo pipefail
+          cd driver-app
+          mkdir -p "$CM_BUILD_DIR/screenshot-web"
+          for MODE in login dashboard detail; do
+            VITE_CAPTURE_SCREEN="$MODE" VITE_API_URL=https://example.invalid/api VITE_GOOGLE_MAPS_API_KEY= npx vite build --mode production --base /
+            if [ "$MODE" = login ]; then
+              npx cap sync ios
+              node scripts/normalize-ios-package-paths.mjs
+            else
+              npx cap copy ios
+            fi
+            test -f ios/App/App/public/index.html
+            mkdir -p "$CM_BUILD_DIR/screenshot-web/$MODE"
+            cp -R ios/App/App/public/. "$CM_BUILD_DIR/screenshot-web/$MODE/"
+          done
+
+      - name: Find simulators and build native app
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/artifacts/screenshots/iphone" "$CM_BUILD_DIR/artifacts/screenshots/ipad"
+          xcrun simctl list devices available -j > "$CM_BUILD_DIR/artifacts/simulators.json"
+          python3 - "$CM_BUILD_DIR" <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          devices = json.loads((root / 'artifacts/simulators.json').read_text())['devices']
+          rows = []
+          for runtime, values in devices.items():
+              if 'iOS' not in runtime: continue
+              version = tuple(map(int, re.findall(r'\d+', runtime)))
+              rows.extend((version, d) for d in values if d.get('isAvailable'))
+          rows.sort(key=lambda x:x[0], reverse=True)
+          phone_names = ('iPhone 17 Pro', 'iPhone 16 Pro', 'iPhone 15 Pro', 'iPhone 17', 'iPhone 16', 'iPhone 15')
+          phone = next((d for name in phone_names for _, d in rows if d['name'] == name), None)
+          pad = next((d for _, d in rows if d['name'].startswith('iPad Pro 13-inch')), None)
+          if pad is None:
+              pad = next((d for _, d in rows if 'iPad Pro' in d['name'] and '12.9-inch' in d['name']), None)
+          if not phone or not pad:
+              raise SystemExit('Required simulator not installed; see simulators.json')
+          (root/'iphone.udid').write_text(phone['udid'])
+          (root/'ipad.udid').write_text(pad['udid'])
+          print('iPhone:', phone['name'], 'iPad:', pad['name'])
+          PY
+
+          PHONE=$(cat "$CM_BUILD_DIR/iphone.udid")
+          xcrun simctl boot "$PHONE" || true
+          xcrun simctl bootstatus "$PHONE" -b
+          xcodebuild -project driver-app/ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphonesimulator -destination "id=$PHONE" \
             -derivedDataPath "$CM_BUILD_DIR/simulator-build" \
-            CODE_SIGNING_ALLOWED=NO \
-            build 2>&1 | tee "$CM_BUILD_DIR/diagnostics/simulator-build.log"
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$CM_BUILD_DIR/artifacts/simulator-build.log"
+          test -d "$CM_BUILD_DIR/simulator-build/Build/Products/Release-iphonesimulator/App.app"
+          xcrun simctl shutdown "$PHONE" || true
 
+      - name: Capture iPhone and iPad App Store screenshots
+        script: |
+          set -euo pipefail
+          BUNDLE=com.skytriptransfer.driver
           APP="$CM_BUILD_DIR/simulator-build/Build/Products/Release-iphonesimulator/App.app"
+          OUT="$CM_BUILD_DIR/artifacts/screenshots"
+          capture() {
+            local DEVICE="$1" MODE="$2" FILE="$3"
+            xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
+            xcrun simctl uninstall "$DEVICE" "$BUNDLE" 2>/dev/null || true
+            rm -rf "$APP/public"
+            mkdir -p "$APP/public"
+            cp -R "$CM_BUILD_DIR/screenshot-web/$MODE/." "$APP/public/"
+            xcrun simctl install "$DEVICE" "$APP"
+            xcrun simctl launch --console-pty "$DEVICE" "$BUNDLE" > "$FILE.log" 2>&1 &
+            LAUNCH_PID=$!
+            sleep 15
+            if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
+              cat "$FILE.log"
+              echo "Application exited while capturing $MODE"
+              exit 1
+            fi
+            xcrun simctl io "$DEVICE" screenshot "$FILE"
+            xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+            wait "$LAUNCH_PID" 2>/dev/null || true
+            sips -g pixelWidth -g pixelHeight "$FILE"
+          }
+          PHONE=$(cat "$CM_BUILD_DIR/iphone.udid")
+          PAD=$(cat "$CM_BUILD_DIR/ipad.udid")
+          xcrun simctl boot "$PHONE" || true
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl status_bar "$PHONE" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+          capture "$PHONE" dashboard "$OUT/iphone/01-assigned-transfers.png"
+          capture "$PHONE" detail "$OUT/iphone/02-transfer-details.png"
+          capture "$PHONE" login "$OUT/iphone/03-driver-login.png"
+          xcrun simctl shutdown "$PHONE" || true
 
-          test -f "$APP/public/index.html"
-          test -f "$APP/capacitor.config.json"
+          xcrun simctl boot "$PAD" || true
+          xcrun simctl bootstatus "$PAD" -b
+          xcrun simctl status_bar "$PAD" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100 || true
+          capture "$PAD" dashboard "$OUT/ipad/01-assigned-transfers.png"
+          xcrun simctl shutdown "$PAD" || true
 
-          xcrun simctl install "$DEVICE" "$APP"
-
-          xcrun simctl launch --console-pty "$DEVICE" com.skytriptransfer.driver > "$CM_BUILD_DIR/diagnostics/startup.log" 2>&1 &
-          LAUNCH_PID=$!
-
-          sleep 20
-
-          xcrun simctl io "$DEVICE" screenshot --display=1 "$CM_BUILD_DIR/diagnostics/startup.png" || true
-
-          xcrun simctl spawn "$DEVICE" log show --last 2m --style compact --predicate 'process == "App"' > "$CM_BUILD_DIR/diagnostics/device.log" || true
-
-          cat "$CM_BUILD_DIR/diagnostics/startup.log"
-
-          if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
-            echo "ERROR: Application exited during startup"
-            exit 1
-          fi
-
-          echo "STARTUP SMOKE TEST PASSED"
-          xcrun simctl terminate "$DEVICE" com.skytriptransfer.driver || true
-
-      - name: Configure code signing
-        script: |
-          xcode-project use-profiles
-
-      - name: Build signed IPA
-        script: |
-          xcode-project build-ipa \
-            --project "$CM_BUILD_DIR/driver-app/ios/App/App.xcodeproj" \
-            --scheme App
+          python3 - "$OUT" <<'PY'
+          import pathlib, struct, sys
+          root = pathlib.Path(sys.argv[1])
+          allowed = {'iphone':{(1179,2556),(1206,2622)}, 'ipad':{(2048,2732),(2064,2752)}}
+          paths = list(root.glob('*/*.png'))
+          assert len(paths)==4, f'Expected 4 PNGs; got {len(paths)}'
+          for path in paths:
+              with path.open('rb') as f: hdr=f.read(24)
+              assert hdr[:8]==b'\x89PNG\r\n\x1a\n', f'Invalid PNG: {path}'
+              size=struct.unpack('>II',hdr[16:24])
+              print(path.relative_to(root), size)
+              assert size in allowed[path.parent.name], f'Unsupported App Store size: {path} {size}'
+          PY
+          find "$OUT" -name '*.log' -exec mv {} "$CM_BUILD_DIR/artifacts/" \;
+          mkdir -p "$CM_EXPORT_DIR"
+          ditto -c -k --keepParent "$OUT" "$CM_EXPORT_DIR/Skyfleet_App_Store_Screenshots.zip"
 
     artifacts:
-      - build/ios/ipa/*.ipa
-      - /tmp/xcodebuild_logs/*.log
-      - diagnostics/*
-      - build/ios/**/*.dSYM
-
-    publishing:
-      app_store_connect:
-        auth: integration
-        submit_to_testflight: false
-        submit_to_app_store: false
+      - artifacts/screenshots/**/*.png
+      - artifacts/*.log
+      - artifacts/simulators.json
+      - $CM_EXPORT_DIR/Skyfleet_App_Store_Screenshots.zip

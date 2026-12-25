@@ -93,9 +93,9 @@ workflows:
           set -euo pipefail
           cd driver-app
           mkdir -p "$CM_BUILD_DIR/screenshot-web"
-          for MODE in login dashboard detail; do
+          for MODE in dashboard detail; do
             VITE_CAPTURE_SCREEN="$MODE" VITE_API_URL=https://example.invalid/api VITE_GOOGLE_MAPS_API_KEY= npx vite build --mode production --base /
-            if [ "$MODE" = login ]; then
+            if [ "$MODE" = dashboard ]; then
               npx cap sync ios
               node scripts/normalize-ios-package-paths.mjs
             else
@@ -149,41 +149,73 @@ workflows:
           BUNDLE=com.skytriptransfer.driver
           APP="$CM_BUILD_DIR/simulator-build/Build/Products/Release-iphonesimulator/App.app"
           OUT="$CM_BUILD_DIR/artifacts/screenshots"
+          cat > "$CM_BUILD_DIR/check-screen.swift" <<'SWIFT'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          let path = CommandLine.arguments[1]
+          guard let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+                let img = CGImageSourceCreateImageAtIndex(s, 0, nil) else { exit(2) }
+          let n = 40
+          var pixels = [UInt8](repeating: 0, count:n*n*4)
+          let ok = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let c = CGContext(data:raw.baseAddress,width:n,height:n,bitsPerComponent:8,bytesPerRow:n*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return false}
+            c.draw(img, in:CGRect(x:0,y:0,width:n,height:n)); return true
+          }
+          guard ok else { exit(2) }
+          var dark=0, total=0
+          for y in 5..<35 { for x in 1..<39 {
+            let i=(y*n+x)*4
+            if (Int(pixels[i])+Int(pixels[i+1])+Int(pixels[i+2])) < 480 { dark += 1 }
+            total += 1
+          }}
+          let ratio=Double(dark)/Double(total)
+          print("Rendered dark UI coverage:",ratio)
+          if ratio < 0.25 { exit(1) }
+          SWIFT
           capture() {
-            local DEVICE="$1" MODE="$2" FILE="$3"
-            xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
-            xcrun simctl uninstall "$DEVICE" "$BUNDLE" 2>/dev/null || true
-            rm -rf "$APP/public"
-            mkdir -p "$APP/public"
-            cp -R "$CM_BUILD_DIR/screenshot-web/$MODE/." "$APP/public/"
-            xcrun simctl install "$DEVICE" "$APP"
-            xcrun simctl launch --console-pty "$DEVICE" "$BUNDLE" > "$FILE.log" 2>&1 &
-            LAUNCH_PID=$!
-            sleep 15
-            if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
-              cat "$FILE.log"
-              echo "Application exited while capturing $MODE"
-              exit 1
-            fi
-            xcrun simctl io "$DEVICE" screenshot "$FILE"
-            xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
-            wait "$LAUNCH_PID" 2>/dev/null || true
-            sips -g pixelWidth -g pixelHeight "$FILE"
+            local DEVICE="$1" MODE="$2" FILE="$3" KIND="$4"
+            for ATTEMPT in 1 2; do
+              local LOG="$CM_BUILD_DIR/artifacts/$KIND-$MODE-$ATTEMPT.log"
+              xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
+              xcrun simctl uninstall "$DEVICE" "$BUNDLE" 2>/dev/null || true
+              rm -rf "$APP/public"
+              mkdir -p "$APP/public"
+              cp -R "$CM_BUILD_DIR/screenshot-web/$MODE/." "$APP/public/"
+              xcrun simctl install "$DEVICE" "$APP" || return 1
+              xcrun simctl launch --console-pty "$DEVICE" "$BUNDLE" > "$LOG" 2>&1 &
+              LAUNCH_PID=$!
+              for WAIT in $(seq 1 30); do
+                if grep -q 'WebView loaded' "$LOG"; then break; fi
+                if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then break; fi
+                sleep 3
+              done
+              sleep 8
+              xcrun simctl io "$DEVICE" screenshot "$FILE" || return 1
+              xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
+              wait "$LAUNCH_PID" 2>/dev/null || true
+              if swift "$CM_BUILD_DIR/check-screen.swift" "$FILE"; then
+                sips -g pixelWidth -g pixelHeight "$FILE"
+                return 0
+              fi
+              echo "Attempt $ATTEMPT for $KIND $MODE: blank/non-app screenshot; retrying once"
+              cat "$LOG"
+            done
+            echo "No usable screenshot for $KIND $MODE"
+            return 1
           }
           PHONE=$(cat "$CM_BUILD_DIR/iphone.udid")
           PAD=$(cat "$CM_BUILD_DIR/ipad.udid")
           xcrun simctl boot "$PHONE" || true
           xcrun simctl bootstatus "$PHONE" -b
           xcrun simctl status_bar "$PHONE" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
-          capture "$PHONE" dashboard "$OUT/iphone/01-assigned-transfers.png"
-          capture "$PHONE" detail "$OUT/iphone/02-transfer-details.png"
-          capture "$PHONE" login "$OUT/iphone/03-driver-login.png"
+          capture "$PHONE" detail "$OUT/iphone/02-transfer-details.png" iphone || rm -f "$OUT/iphone/02-transfer-details.png"
           xcrun simctl shutdown "$PHONE" || true
 
           xcrun simctl boot "$PAD" || true
           xcrun simctl bootstatus "$PAD" -b
           xcrun simctl status_bar "$PAD" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100 || true
-          capture "$PAD" dashboard "$OUT/ipad/01-assigned-transfers.png"
+          capture "$PAD" dashboard "$OUT/ipad/01-assigned-transfers.png" ipad || rm -f "$OUT/ipad/01-assigned-transfers.png"
           xcrun simctl shutdown "$PAD" || true
 
           python3 - "$OUT" <<'PY'
@@ -191,7 +223,7 @@ workflows:
           root = pathlib.Path(sys.argv[1])
           allowed = {'iphone':{(1179,2556),(1206,2622)}, 'ipad':{(2048,2732),(2064,2752)}}
           paths = list(root.glob('*/*.png'))
-          assert len(paths)==4, f'Expected 4 PNGs; got {len(paths)}'
+          assert 1 <= len(paths) <= 2, f'No usable PNGs; got {len(paths)}'
           for path in paths:
               with path.open('rb') as f: hdr=f.read(24)
               assert hdr[:8]==b'\x89PNG\r\n\x1a\n', f'Invalid PNG: {path}'

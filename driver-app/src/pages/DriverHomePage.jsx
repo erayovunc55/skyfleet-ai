@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useState } from "react";
+import DriverAccountDeletionPage from "./DriverAccountDeletionPage";
 import DriverTransferCard from "../components/DriverTransferCard";
 import DriverMeetingPreference from "../components/DriverMeetingPreference";
 import { useCallback } from "react";
@@ -191,7 +192,12 @@ export default function DriverHomePage({ user, onLogout }) {
         </div>
       </header>
 
-      <DriverMeetingPreference />
+      <button type="button" onClick={() => setActiveView("account-deletion")} style={{ margin: "12px 0", padding: "10px 14px", minHeight: 44 }}>
+        {t("Hesabımı sil")}
+      </button>
+      {activeView === "account-deletion" ? (
+        <DriverAccountDeletionPage onBack={() => setActiveView("transfers")} />
+      ) : <DriverMeetingPreference />}
 
       {activeView === "transfers" && (
         <>

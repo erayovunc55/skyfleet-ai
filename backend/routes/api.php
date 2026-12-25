@@ -951,3 +951,4 @@ require __DIR__ . '/finance.php';
 require __DIR__ . '/supplier-finance.php';
 require __DIR__ . '/supplier-invoices.php';
 require __DIR__ . '/admin-invoices.php';
+require __DIR__ . '/driver-account-deletion.php';

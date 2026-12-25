@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLanguage } from "../i18n";
 import apiClient from "../services/apiClient";
 
-export default function DriverApplicationPage({ onBack }) {
+export default function DriverApplicationPage({ onBack, onDeleteApplication }) {
   const { language, t } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -54,6 +54,7 @@ export default function DriverApplicationPage({ onBack }) {
               "Onaydan sonra: tedarikçi paneline e-posta adresinizle, sürücü uygulamasına telefon numaranızla ve oluşturduğunuz şifreyle giriş yapın.",
               "After approval: sign in to the supplier portal with your email and to the driver app with your phone number, using the password you created.",
             )}</p>
+            <button type="button" onClick={() => onDeleteApplication(applicationId)}>{t("Başvurumu ve hesabımı sil")}</button>
             <a href="https://skytriptransfer.com/supplier/" target="_blank" rel="noreferrer">
               {label("Tedarikçi paneli", "Supplier portal")}
             </a>

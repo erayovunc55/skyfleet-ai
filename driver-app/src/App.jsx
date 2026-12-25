@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import DriverHomePage from "./pages/DriverHomePage";
 import DriverLoginPage from "./pages/DriverLoginPage";
 import DriverPasswordResetPage from "./pages/DriverPasswordResetPage";
+import DriverAccountDeletionPage from "./pages/DriverAccountDeletionPage";
 import DriverApplicationPage from "./pages/DriverApplicationPage";
 
 import {
@@ -37,6 +38,7 @@ export default function App() {
   const [resetMode, setResetMode] =
     useState(hasPasswordResetLink());
   const [applicationMode, setApplicationMode] = useState(false);
+  const [deletionApplication, setDeletionApplication] = useState(null);
 
   useEffect(() => {
     function handleUnauthenticated() {
@@ -76,8 +78,10 @@ export default function App() {
     <LanguageProvider>
       <LanguageSwitcher />
 
-      {applicationMode && !user ? (
-        <DriverApplicationPage onBack={() => setApplicationMode(false)} />
+      {deletionApplication && !user ? (
+        <main className="driver-login-page"><DriverAccountDeletionPage applicant applicationId={deletionApplication.id} onBack={() => setDeletionApplication(null)} /></main>
+      ) : applicationMode && !user ? (
+        <DriverApplicationPage onBack={() => setApplicationMode(false)} onDeleteApplication={(id) => setDeletionApplication({ id })} />
       ) : resetMode ? (
         <DriverPasswordResetPage
           onCompleted={handleResetCompleted}
@@ -86,6 +90,7 @@ export default function App() {
         <DriverLoginPage
           onLogin={setUser}
           onApply={() => setApplicationMode(true)}
+          onDeleteApplication={() => setDeletionApplication({})}
         />
       ) : (
         <DriverHomePage

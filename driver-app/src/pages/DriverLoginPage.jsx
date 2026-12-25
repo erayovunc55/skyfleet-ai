@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import { useState } from "react";
 
 import { loginDriver, requestDriverPasswordReset } from "../services/authService";
@@ -5,7 +6,9 @@ import { loginDriver, requestDriverPasswordReset } from "../services/authService
 export default function DriverLoginPage({
   onLogin,
   onApply,
+  onDeleteApplication,
 }) {
+  const { t } = useLanguage();
   const [login, setLogin] = useState("");
   const [password, setPassword] =
     useState("");
@@ -121,6 +124,7 @@ export default function DriverLoginPage({
           }}>{forgotMode ? "Giriş ekranına dön" : "Şifremi Unuttum"}</button>
         </form>
         <div className="driver-partner-actions">
+          <button type="button" onClick={onDeleteApplication}>{t("Başvurumu ve hesabımı sil")}</button>
           <button type="button" onClick={onApply}>
             Kendi aracımla tedarikçi olmak istiyorum
           </button>

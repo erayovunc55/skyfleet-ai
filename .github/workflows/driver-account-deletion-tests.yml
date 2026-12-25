@@ -1,0 +1,54 @@
+name: Driver account deletion checks
+on:
+  push:
+    branches: [release/ios-driver-v6-account-deletion]
+permissions:
+  contents: read
+jobs:
+  driver-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: driver-app/package-lock.json
+      - name: Install dependencies and run JS tests
+        working-directory: driver-app
+        run: |
+          npm ci --include=dev
+          node --test src/services/*.test.mjs
+      - name: Test iOS web bundle with inert placeholders (no deployment)
+        working-directory: driver-app
+        env:
+          VITE_API_URL: https://example.invalid/api
+          VITE_GOOGLE_MAPS_API_KEY: build-only-placeholder
+        run: npm run build:ios
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, json, sqlite3, gd, zip
+          coverage: none
+      - name: Check syntax
+        run: |
+          php -l backend/app/Http/Controllers/Api/DriverAccountDeletionController.php
+          php -l backend/app/Console/Commands/DriverAccountDeletionRequests.php
+          php -l backend/routes/driver-account-deletion.php
+          php -l backend/routes/api.php
+          php -l backend/database/migrations/2026_12_25_060000_create_driver_account_deletion_requests.php
+          php -l backend/tests/Feature/DriverAccountDeletionTest.php
+          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/prepare-driver-account-deletion-backend.py").read_text())'
+      - name: Composer install and isolated feature tests
+        working-directory: backend
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          cp .env.example .env
+          php artisan key:generate --force
+          php artisan test --filter=DriverAccountDeletionTest

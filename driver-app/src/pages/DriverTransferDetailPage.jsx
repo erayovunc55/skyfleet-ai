@@ -13,6 +13,7 @@ import DriverLiveMap from "../components/DriverLiveMap";
 import SlideToConfirm from "../components/SlideToConfirm";
 import NoShowEvidencePanel from "../components/NoShowEvidencePanel";
 import transferService from "../services/transferService";
+import { reconcileStatusConflict } from "../services/ownerPoolApi.mjs";
 import { createTrackingWhatsAppMessage, createWhatsAppMessage } from "../services/passengerMessages";
 import { getRouteAddress, getRouteDestination } from "../services/transferRoute";
 import { useLanguage } from "../i18n";
@@ -89,6 +90,19 @@ export default function DriverTransferDetailPage({ initialTransfer, onBack, onTr
       return updatedTransfer;
     } catch (requestError) {
       if (requestError?.response?.data?.code === "arrival_warning") { setArrivalWarning(requestError.response.data.arrival_check); return null; }
+      if (requestError?.response?.status === 409) {
+        try {
+          const authoritative = await reconcileStatusConflict(requestError, transfer.id, () => transferService.getAssignedTransfers());
+          if (authoritative && authoritative.status !== transfer.status) {
+            setTransfer(authoritative);
+            setTrackingUrl(authoritative.tracking_url || "");
+            setArrivalWarning(null);
+            onTransferUpdated?.(authoritative);
+            setMessage("Transferin güncel durumu sunucudan yenilendi.");
+            return authoritative;
+          }
+        } catch { /* Keep the original error; no blind retry. */ }
+      }
       const validationErrors = requestError?.response?.data?.errors;
       const validationMessage = validationErrors ? Object.values(validationErrors).flat().find(Boolean) : null;
       setError(validationMessage || requestError?.response?.data?.message || requestError?.message || "İşlem tamamlanamadı.");
@@ -259,3 +273,4 @@ async function getContactLocation() {
   try { return await getCurrentDriverLocation({ timeout: 10000 }); }
   catch { return {}; }
 }
+

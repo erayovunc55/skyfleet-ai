@@ -8,6 +8,7 @@ import DriverMeetingPreference from "../components/DriverMeetingPreference";
 import { useCallback } from "react";
 import DriverTransferDetailPage from "./DriverTransferDetailPage";
 import transferService from "../services/transferService";
+import { createDriverHomeReads } from "../services/driverHomeReads.mjs";
 import { useLanguage } from "../i18n";
 import {
   listenForForegroundMessages,
@@ -87,37 +88,35 @@ export default function DriverHomePage({ user, onLogout }) {
     });
   }, [addNotification]);
 
-  const loadData = useCallback(async (showLoading) => {
-    if (showLoading) setLoading(true);
-    setError("");
-    try {
-      const [items, dashboardData] = await Promise.all([
-        transferService.getAssignedTransfers(),
-        transferService.getDashboard(),
-      ]);
-      const normalizedItems = Array.isArray(items) ? items : [];
-      setTransfers(normalizedItems);
-      setDashboard({
-        assigned: dashboardData?.assigned ?? 0,
-        ongoing: dashboardData?.ongoing ?? 0,
-        waiting: dashboardData?.waiting ?? 0,
-        completedToday: dashboardData?.completedToday ?? 0,
-        completedThisMonth: dashboardData?.completedThisMonth ?? 0,
-      });
-      createPickupReminders(normalizedItems);
-      return normalizedItems;
-    } catch (requestError) {
-      setError(requestError?.response?.data?.message || requestError?.message || "Transferler yüklenemedi.");
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, [createPickupReminders]);
+  const homeReads = useMemo(() => createDriverHomeReads({
+    getTransfers: () => transferService.getAssignedTransfers(),
+    getDashboard: () => transferService.getDashboard(),
+    onTransfers: items => {
+      setTransfers(items);
+      createPickupReminders(items);
+    },
+    onDashboard: dashboardData => setDashboard({
+      assigned: dashboardData?.assigned ?? 0,
+      ongoing: dashboardData?.ongoing ?? 0,
+      waiting: dashboardData?.waiting ?? 0,
+      completedToday: dashboardData?.completedToday ?? 0,
+      completedThisMonth: dashboardData?.completedThisMonth ?? 0,
+    }),
+    onError: requestError => setError(requestError
+      ? requestError?.response?.data?.message || requestError?.message || "Transferler yüklenemedi."
+      : ""),
+    onLoading: setLoading,
+  }), [user?.id, createPickupReminders]);
+  const loadData = homeReads.load;
 
   useEffect(() => {
     loadData(true);
     const intervalId = window.setInterval(() => loadData(false), 15000);
-    return () => window.clearInterval(intervalId);
-  }, [loadData]);
+    return () => {
+      window.clearInterval(intervalId);
+      homeReads.cancel();
+    };
+  }, [homeReads, loadData]);
 
   useEffect(() => {
     let stopListening = () => {};
@@ -169,8 +168,9 @@ export default function DriverHomePage({ user, onLogout }) {
     setPoolNotice("");
     setActiveView("transfers");
     setTransferTab("active");
-    const refreshed = await loadData(true);
-    if (!refreshed?.some(item => Number(item.id) === id)) {
+    const confirmed = await homeReads.refreshAccepted(id);
+    if (confirmed === null) return;
+    if (!confirmed) {
       setPoolNotice("Kabul kaydı alındı ancak transfer listesi henüz doğrulanamadı. Lütfen yenileyin.");
     } else {
       setPoolNotice("Transfer kendi aracınıza atandı.");
@@ -178,6 +178,8 @@ export default function DriverHomePage({ user, onLogout }) {
   }
 
   function handleTransferUpdated(updatedTransfer) {
+    homeReads.invalidateTransfers();
+    setError("");
     setSelectedTransfer(updatedTransfer);
     setTransfers((current) => current.map((item) => item.id === updatedTransfer.id ? updatedTransfer : item));
   }

@@ -39,3 +39,9 @@ Her işlemde yeniden kontrol: aktif sürücü, doğrulanmış ve iptal edilmemi�
 - 409 normal durumda istemci GET ile güncel durumu yeniler, varış uyarısında GPS onay gerekliliği korunur.
 - Eski Android 1.1.9 ve yayına hazırlanmış iOS Build 6 regresyon testi; hesap silme, arkaplan GPS, push, cihaz API yolu, TR/EN/AR/ES.
 - Yeni Android AAB ve iOS IPA ancak iOS mevcut başvuru yayımlandıktan ve gerçek Android + iOS simulator testleri başarıyla tamamlandıktan sonra mağaza onayı aşamasına alınır.
+
+### Ek istemci regresyonları
+- Ana ekranda transfer ve özet okumaları ayrı sıralanır. Kabulden önce başlatılmış eski polling cevabı güncel transfer listesinin üstüne yazamaz; eski hata ve özet cevapları da yok sayılır.
+- Özet API'si beklese veya hata verse bile geçerli transfer listesi görünür. Yeni kabulden sonra listede iş bulunamazsa en fazla iki ek salt-okuma yenilemesi yapılır, kabul isteği tekrar gönderilmez. İş görünmezse doğrulanamadığı belirtilir.
+- Oturum/ekran kapanışı bekleyen sonuçları ve doğrulama tekrarlarını geçersiz kılar; yerel durum güncellemesi de eski transfer okumalarını geçersiz kılar.
+- Node testleri geciktirilmiş sentetik yanıtlarla regresyonları doğrular; cihaz ve gerçek backend entegrasyon testi hâlâ gereklidir.

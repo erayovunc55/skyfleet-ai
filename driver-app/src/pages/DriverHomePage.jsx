@@ -1,4 +1,7 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import OwnerPoolPage from "./OwnerPoolPage";
+import ownerPoolService from "../services/ownerPoolService";
+import { canProbeOwnerPool } from "../services/ownerPoolApi.mjs";
 import DriverAccountDeletionPage from "./DriverAccountDeletionPage";
 import DriverTransferCard from "../components/DriverTransferCard";
 import DriverMeetingPreference from "../components/DriverMeetingPreference";
@@ -23,6 +26,37 @@ export default function DriverHomePage({ user, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedTransfer, setSelectedTransfer] = useState(null);
+  const [ownerContext, setOwnerContext] = useState({ linked: false, canView: false });
+  const [poolNotice, setPoolNotice] = useState("");
+
+  const ownerFeatureEnabled = import.meta.env.VITE_OWNER_POOL_ENABLED === "true";
+  useEffect(() => {
+    let disposed = false;
+    if (!canProbeOwnerPool(user, ownerFeatureEnabled)) {
+      setOwnerContext({ linked: false, canView: false });
+      return;
+    }
+    async function loadOwnerContext() {
+      try {
+        const context = await ownerPoolService.context();
+        if (!disposed) setOwnerContext(context);
+      } catch {
+        if (!disposed) setOwnerContext({ linked: false, canView: false });
+      }
+    }
+    loadOwnerContext();
+    const timer = window.setInterval(loadOwnerContext, 30000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, [user?.id, user?.supplier_id, user?.role, ownerFeatureEnabled]);
+  useEffect(() => {
+    if (activeView === "pool" && !ownerContext.canView) setActiveView("transfers");
+  }, [activeView, ownerContext.canView]);
+
+  const onPoolUnavailable = useCallback(() => {
+    setOwnerContext({ linked: false, canView: false });
+    setActiveView("transfers");
+    setPoolNotice("Havuz erişimi şu anda kullanılamıyor.");
+  }, []);
 
   const addNotification = useCallback((item) => {
     setNotifications((current) => {
@@ -71,6 +105,7 @@ export default function DriverHomePage({ user, onLogout }) {
         completedThisMonth: dashboardData?.completedThisMonth ?? 0,
       });
       createPickupReminders(normalizedItems);
+      return normalizedItems;
     } catch (requestError) {
       setError(requestError?.response?.data?.message || requestError?.message || "Transferler yüklenemedi.");
     } finally {
@@ -130,6 +165,18 @@ export default function DriverHomePage({ user, onLogout }) {
     ? completedTransfers
     : activeTransfers;
 
+  async function handlePoolAccepted(id) {
+    setPoolNotice("");
+    setActiveView("transfers");
+    setTransferTab("active");
+    const refreshed = await loadData(true);
+    if (!refreshed?.some(item => Number(item.id) === id)) {
+      setPoolNotice("Kabul kaydı alındı ancak transfer listesi henüz doğrulanamadı. Lütfen yenileyin.");
+    } else {
+      setPoolNotice("Transfer kendi aracınıza atandı.");
+    }
+  }
+
   function handleTransferUpdated(updatedTransfer) {
     setSelectedTransfer(updatedTransfer);
     setTransfers((current) => current.map((item) => item.id === updatedTransfer.id ? updatedTransfer : item));
@@ -179,7 +226,7 @@ export default function DriverHomePage({ user, onLogout }) {
       <header>
         <div><small>SKYFLEET AI</small><h1>{t("Merhaba")}, {user?.name}</h1></div>
         <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-          {user?.supplier_company?.application_type === "individual" && (
+          {!ownerContext.linked && user?.supplier_company?.application_type === "individual" && (
             <a href="https://skytriptransfer.com/supplier/" target="_blank" rel="noreferrer">
               {t("Tedarikçi girişi / Açık işler")}
             </a>
@@ -192,12 +239,21 @@ export default function DriverHomePage({ user, onLogout }) {
         </div>
       </header>
 
+      {ownerContext.canView && (
+        <nav className="driver-transfer-tabs" aria-label={t("İş Havuzu")}>
+          <button type="button" className={activeView === "transfers" ? "active" : ""} onClick={() => setActiveView("transfers")}>{t("Transferlerim")}</button>
+          <button type="button" className={activeView === "pool" ? "active" : ""} onClick={() => { setPoolNotice(""); setActiveView("pool"); }}>{t("İş Havuzu")}</button>
+        </nav>
+      )}
+      {poolNotice && <div className="driver-page-state" role="status">{t(poolNotice)}</div>}
       <button type="button" onClick={() => setActiveView("account-deletion")} style={{ margin: "12px 0", padding: "10px 14px", minHeight: 44 }}>
         {t("Hesabımı sil")}
       </button>
       {activeView === "account-deletion" ? (
         <DriverAccountDeletionPage onBack={() => setActiveView("transfers")} />
-      ) : <DriverMeetingPreference />}
+      ) : activeView !== "pool" ? <DriverMeetingPreference /> : null}
+
+      {activeView === "pool" && ownerContext.canView && <OwnerPoolPage onBack={() => setActiveView("transfers")} onAccepted={handlePoolAccepted} onUnavailable={onPoolUnavailable} />}
 
       {activeView === "transfers" && (
         <>
@@ -293,3 +349,4 @@ function formatDateTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+

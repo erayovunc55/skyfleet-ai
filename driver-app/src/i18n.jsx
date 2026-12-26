@@ -11,6 +11,25 @@ export const LANGUAGES = [
 ];
 
 const phrases = {
+  "İş Havuzu": {"en": "Job pool", "ar": "مجموعة الرحلات", "es": "Bolsa de viajes"},
+  "Transferlerim": {"en": "My transfers", "ar": "رحلاتي", "es": "Mis traslados"},
+  "Transferlerime dön": {"en": "Back to my transfers", "ar": "العودة إلى رحلاتي", "es": "Volver a mis traslados"},
+  "Uygun transferleri inceleyin ve kendi aracınızla alın.": {"en": "Review available transfers and take them with your own vehicle.", "ar": "راجع الرحلات المتاحة ونفذها بمركبتك.", "es": "Revisa los traslados disponibles y acéptalos con tu propio vehículo."},
+  "Havuz yüklenemedi. Lütfen yenileyin.": {"en": "The job pool could not load. Please refresh.", "ar": "تعذر تحميل مجموعة الرحلات. يرجى التحديث.", "es": "No se pudo cargar la bolsa de viajes. Actualiza."},
+  "İş reddedildi.": {"en": "Job declined.", "ar": "تم رفض الرحلة.", "es": "Viaje rechazado."},
+  "Bu iş artık havuzda olmayabilir. Liste güncellendi.": {"en": "This job may no longer be available. The list was refreshed.", "ar": "قد لا تكون هذه الرحلة متاحة بعد الآن. تم تحديث القائمة.", "es": "Es posible que el viaje ya no esté disponible. Lista actualizada."},
+  "İşlem sonucu doğrulanamadı. Tekrar işlem yapmadan listeyi kontrol edin.": {"en": "The result could not be verified. Check the list before trying again.", "ar": "تعذر التحقق من النتيجة. تحقق من القائمة قبل المحاولة مجددًا.", "es": "No se pudo verificar el resultado. Revisa la lista antes de volver a intentarlo."},
+  "Havuz yükleniyor...": {"en": "Loading job pool…", "ar": "جارٍ تحميل مجموعة الرحلات…", "es": "Cargando bolsa de viajes…"},
+  "Şu anda açık iş yok.": {"en": "There are no available jobs right now.", "ar": "لا توجد رحلات متاحة الآن.", "es": "No hay viajes disponibles ahora."},
+  "Kazancınız": {"en": "Your earnings", "ar": "أرباحك", "es": "Tus ingresos"},
+  "Ret nedeni": {"en": "Reason for declining", "ar": "سبب الرفض", "es": "Motivo del rechazo"},
+  "İşlemi onayla": {"en": "Confirm action", "ar": "تأكيد الإجراء", "es": "Confirmar acción"},
+  "Bu işi kendi aracınızla kabul edin": {"en": "Accept this job with your own vehicle", "ar": "اقبل هذه الرحلة بمركبتك", "es": "Acepta este viaje con tu propio vehículo"},
+  "Bu işi reddedin": {"en": "Decline this job", "ar": "ارفض هذه الرحلة", "es": "Rechaza este viaje"},
+  "Havuz erişimi şu anda kullanılamıyor.": {"en": "Job pool access is currently unavailable.", "ar": "الوصول إلى مجموعة الرحلات غير متاح الآن.", "es": "El acceso a la bolsa de viajes no está disponible."},
+  "Kabul kaydı alındı ancak transfer listesi henüz doğrulanamadı. Lütfen yenileyin.": {"en": "Acceptance was recorded but the transfer list could not yet be verified. Please refresh.", "ar": "تم تسجيل القبول ولكن لم يتم التحقق من قائمة الرحلات بعد. يرجى التحديث.", "es": "Se registró la aceptación, pero aún no se pudo verificar la lista. Actualiza."},
+  "Transfer kendi aracınıza atandı.": {"en": "Transfer assigned to your own vehicle.", "ar": "تم تعيين الرحلة إلى مركبتك.", "es": "Traslado asignado a tu vehículo."},
+  "Transferin güncel durumu sunucudan yenilendi.": {"en": "The current transfer status was refreshed from the server.", "ar": "تم تحديث حالة الرحلة من الخادم.", "es": "Se actualizó el estado del traslado desde el servidor."},
   "Hesabımı sil": {"en":"Delete my account","ar":"حذف حسابي","es":"Eliminar mi cuenta"},
   "Başvurumu ve hesabımı sil": {"en":"Delete my application and account","ar":"حذف طلبي وحسابي","es":"Eliminar mi solicitud y mi cuenta"},
   "Hesap silme": {"en":"Account deletion","ar":"حذف الحساب","es":"Eliminación de cuenta"},
@@ -465,3 +484,4 @@ export function LanguageSwitcher() {
     </div>
   );
 }
+

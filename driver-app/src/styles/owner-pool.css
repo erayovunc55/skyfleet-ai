@@ -1,0 +1,20 @@
+.owner-pool { display:grid; gap:14px; padding-bottom: max(env(safe-area-inset-bottom), 20px); }
+.owner-pool-heading { display:grid; gap:8px; }
+.owner-pool-heading h2 { margin:5px 0; }
+.owner-pool-heading p { margin:2px 0; }
+.owner-pool-card { background:#fff; color:#10213a; border:1px solid #cbd5e1; border-radius:16px; padding:16px; box-shadow:0 3px 12px #0f172a15; display:grid; gap:8px; }
+.owner-pool-card p { margin:0; }
+.owner-pool-amount { display:flex; justify-content:space-between; align-items:center; color:#0b6b40; }
+.owner-pool-amount strong { font-size:1.3rem; }
+.owner-pool-route { display:grid; gap:12px; }
+.owner-pool-route div { display:grid; gap:2px; border-inline-start:3px solid #2563eb; padding-inline-start:10px; overflow-wrap:anywhere; }
+.owner-pool-route small { color:#475569; }
+.owner-pool-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.owner-pool button, .owner-pool-confirm button { min-height:48px; font-weight:700; border-radius:12px; padding:8px 12px; border:1px solid #94a3b8; background:#fff; color:#0f172a; }
+.owner-pool .owner-pool-primary { background:#075985; border-color:#075985; color:#fff; }
+.owner-pool button:disabled { opacity:.55; }
+.owner-pool-error { background:#fef2f2; color:#991b1b; border-radius:12px; padding:12px; }
+.owner-pool-confirm { position:sticky; bottom: max(env(safe-area-inset-bottom), 8px); z-index:3; background:#fff; color:#0f172a; padding:18px; border-radius:18px; box-shadow:0 4px 28px #0005; display:grid; gap:12px; }
+.owner-pool-confirm h3, .owner-pool-confirm p { margin:0; }
+.owner-pool-confirm label { display:grid; gap:6px; }
+.owner-pool-confirm textarea { width:100%; min-height:84px; box-sizing:border-box; font:inherit; color:#0f172a; background:#fff; border:1px solid #94a3b8; border-radius:8px; padding:8px; }
